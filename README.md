@@ -38,9 +38,10 @@ BharatLingo is a full-featured, culturally immersive language-learning platform 
 - **Decoupled Language State**: Interface language (`preferredLanguage`) and target learning language (`learningLanguage`) operate independently—e.g., learners can learn Gujarati through a Marathi or Hindi interface with zero English leakage or Hindi fallback.
 
 ### 4. Dynamic UI Localization Across 8 Indian Languages
-- **Full UI Localization Engine**: All 584 UI translation keys are maintained in `src/services/uiTranslations.js` (~348 KB), covering all 8 supported languages: English (`en`), Hindi (`hi`), Marathi (`mr`), Tamil (`ta`), Telugu (`te`), Bengali (`bn`), Punjabi (`pa`), and Gujarati (`gu`). `themeContext.jsx` is the theme/language **context layer** that resolves the active language and exposes `t(key)` — it is not the translation store itself.
-- **Zero Leaks (Audit-Verified)**: `tests/localizationAudit.test.mjs` confirms all 584 keys are populated across all 8 site languages with no English fallback leakage.
+- **Full UI Localization Engine**: All 602 UI translation keys are maintained in `src/services/uiTranslations.js`, covering all 8 supported languages: English (`en`), Hindi (`hi`), Marathi (`mr`), Tamil (`ta`), Telugu (`te`), Bengali (`bn`), Punjabi (`pa`), and Gujarati (`gu`). `themeContext.jsx` is the theme/language **context layer** that resolves the active language and exposes `t(key)` — it is not the translation store itself.
+- **Zero Leaks (Audit-Verified)**: `tests/localizationAudit.test.mjs` confirms all 602 keys are populated across all 8 site languages with no English fallback leakage.
 - **Unified Two-Way Synchronization**: UI interface language and user preference are unified in 100% two-way sync across `localStorage`, Supabase, and internal event buses (`bharatlingo_site_lang_changed`).
+- **Explicit Light & Dark Themes (`darkMode: 'class'`)**: Tailwind class-based dark mode ensures Light, Dark, Saffron, and Emerald themes respect the in-app selection even when the user's device OS uses dark mode, with SVG `<LanguageFlag />` icons replacing inconsistent OS flag emojis.
 
 ### 5. Streamlined Onboarding & Welcoming Assessment
 - **Friendly Terminology**: Learner-facing copy is standardized on **"Find Your Starting Level"** with the onboarding button **`Find My Level →`**. The phrase "Placement Assessment" is never shown to learners.
@@ -81,16 +82,16 @@ BharatLingo is a full-featured, culturally immersive language-learning platform 
 
 ## 🇮🇳 Supported Languages
 
-| Code | Language | Native Name | Script |
-| --- | --- | --- | --- |
-| `hi` | Hindi | हिन्दी | Devanagari |
-| `mr` | Marathi | मराठी | Devanagari |
-| `ta` | Tamil | தமிழ் | Tamil |
-| `te` | Telugu | తెలుగు | Telugu |
-| `bn` | Bengali | বাংলা | Bengali |
-| `pa` | Punjabi | ਪੰਜਾਬੀ | Gurmukhi |
-| `gu` | Gujarati | ગુજરાતી | Gujarati |
-| `en` | English | English | Latin |
+| Code | Language | Native Name | Script | Guided Stroke Tracing |
+| --- | --- | --- | --- | --- |
+| `hi` | Hindi | हिन्दी | Devanagari | 100% (43 / 43 characters) |
+| `mr` | Marathi | मराठी | Devanagari | 100% (47 / 47 characters) |
+| `en` | English | English | Latin | 100% (19 / 19 characters) |
+| `ta` | Tamil | தமிழ் | Tamil | Planned (graceful fallback on `/writing`) |
+| `te` | Telugu | తెలుగు | Telugu | Planned (graceful fallback on `/writing`) |
+| `bn` | Bengali | বাংলা | Bengali | Planned (graceful fallback on `/writing`) |
+| `pa` | Punjabi | ਪੰਜਾਬੀ | Gurmukhi | Planned (graceful fallback on `/writing`) |
+| `gu` | Gujarati | ગુજરાતી | Gujarati | Planned (graceful fallback on `/writing`) |
 
 ---
 
@@ -98,10 +99,10 @@ BharatLingo is a full-featured, culturally immersive language-learning platform 
 
 - **Frontend**: React 18, React Router v6, Vite, Tailwind CSS, Framer Motion, Lucide Icons.
 - **Audio & Speech**: Browser Web Speech API (Synthesis & Recognition) with AudioFX synth sounds.
-- **Backend API**: Express server (`server/index.js`) providing adaptive lesson dispatch, learning plan generation, transliteration, and Indic NLP routing. A parallel set of Vercel serverless handlers lives in `api/`.
-- **Database & Auth**: Supabase (PostgreSQL, Row Level Security, Auth, Real-time).
-- **Localization**: `src/services/uiTranslations.js` — 584 keys × 8 Indian languages (~348 KB), consumed through the `themeContext.jsx` context layer.
-- **Notifications**: Web Push via VAPID (`notificationService.js` + `server/services/pushService.js`).
+- **Backend API**: Express server (`server/index.js`) providing adaptive lesson dispatch, learning plan generation, generative AI tutor evaluation (with rule-based fallback), transliteration, and Indic NLP routing. A parallel set of 8 Vercel serverless handlers lives in `api/` and is wired through `vercel.json`.
+- **Database & Auth**: Supabase (PostgreSQL, Row Level Security, Auth, Real-time) with UUID-guarded persistence and automatic local fallback.
+- **Localization**: `src/services/uiTranslations.js` — 602 keys × 8 Indian languages, consumed through the `themeContext.jsx` context layer.
+- **PWA & Notifications**: Production-only Service Worker (`public/sw.js`) with offline app shell caching and Web Push via VAPID (`notificationService.js` + `server/services/pushService.js`).
 - **Rules & Memory**: `AGENTS.md` persistent instructions for autonomous development and architectural adherence.
 
 ---
@@ -133,24 +134,37 @@ npm run dev
 ### Available Scripts
 
 ```bash
-npm run dev                    # Concurrently runs client and server
+npm run dev                    # Concurrently runs client (5173) and server (5000)
 npm run dev:client             # Vite frontend only
 npm run dev:server             # Express API server only
-npm run build                  # Production client build
+npm run build                  # Production client build (dist/)
 npm run preview                # Preview production build locally
-node scripts/runAllTests.mjs   # Unified runner: imports and runs all 12 suites in a single Node process
-node --test tests/*.test.mjs   # Node test runner across the .test.mjs suites
+npm test                       # Core Node unit test suite (134 tests across 15 suites)
+npm run test:e2e               # Playwright end-to-end tests
+node --test tests/*.test.mjs   # Run all Node .test.mjs suites (210+ tests)
 ```
 
 ### Verification Status
 
 | Check | Result |
 | --- | --- |
-| `node --test tests/*.test.mjs` | **68 / 68 tests passing**, 0 failures |
-| `node scripts/runAllTests.mjs` | **12 suites**, single process, exits successfully (exit code 0) |
-| Localization audit | **584 / 584 keys** populated across all 8 site languages — zero leaks |
-| Supabase schema | Verified against `supabase/schema.sql` and `supabase/migrations/` |
-| Server route mounting | Verified — all 6 routers (`translation`, `speech`, `lessons`, `tts`, `indicNlp`, `push`) mount under `/api` |
+| `npm test` | **134 / 134 tests passing**, 0 failures |
+| Full Node test suites (`tests/*.test.mjs`) | **210+ tests passing**, 0 failures |
+| Localization audit (`tests/localizationAudit.test.mjs`) | **602 / 602 keys** populated across all 8 site languages — zero leaks |
+| Production build (`npm run build`) | Passing — clean Vite bundle & Tailwind class-based dark mode |
+| Serverless & Express routes | Verified — all 7 Express routers (`translation`, `speech`, `lessons`, `tts`, `indicNlp`, `push`, `tutor`) and all 8 Vercel `api/*.js` handlers load cleanly |
+
+---
+
+## 🌐 Deployment (Vercel)
+
+BharatLingo is pre-configured for Vercel via `vercel.json` (SPA fallback, PWA Service Worker/Manifest headers, and `/api/*` rewrites):
+
+1. Connect the GitHub repository to Vercel (framework preset: **Vite**, build command: `npm run build`, output directory: `dist`).
+2. Add environment variables in **Vercel → Project Settings → Environment Variables**:
+   - **Required for cloud auth/sync**: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `FRONTEND_URL` (your live Vercel URL)
+   - **Optional**: `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_MAX_OUTPUT_TOKENS` (for live generative AI Tutor; safe rule-based fallback runs if unset), `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `VITE_VAPID_PUBLIC_KEY` (for Web Push)
+3. In **Supabase → Authentication → URL Configuration**, add your production domain (e.g., `https://your-app.vercel.app/**`) to **Redirect URLs**.
 
 ---
 
@@ -160,6 +174,7 @@ Copy `.env.example` to `.env`. The core client functions fully with local storag
 
 ```env
 PORT=5000
+FRONTEND_URL=http://localhost:5173
 
 # Optional Supabase Cloud Sync
 VITE_SUPABASE_URL=https://your-project-id.supabase.co
@@ -167,6 +182,12 @@ VITE_SUPABASE_ANON_KEY=your-anon-key-here
 
 # Optional Designated Administrator Email (grants /admin access locally & in production)
 VITE_ADMIN_EMAIL=admin@bharatlingo.com
+
+# Optional Server-Side Generative AI Tutor (never prefix with VITE_)
+AI_PROVIDER=gemini
+AI_API_KEY=
+AI_MODEL=gemini-3.5-flash-lite
+AI_MAX_OUTPUT_TOKENS=300
 
 # Web Push / VAPID Configuration
 VAPID_PUBLIC_KEY=your-vapid-public-key
@@ -207,6 +228,7 @@ INDICCONFORMER_URL=http://127.0.0.1:8001
 | `/api/tts` | GET/POST | High-fidelity Indic text-to-speech audio stream |
 | `/api/transliterate` | POST | IndicXlit roman-to-native script transliteration |
 | `/api/language-identify` | POST | Rule-based Indian script detection |
+| `/api/tutor/respond` | POST | Generative AI Tutor response & feedback (with rule-based fallback) |
 | `/api/push/public-key` | GET | VAPID public key for Web Push subscription |
 | `/api/push/send-test` | POST | Sends a test Web Push notification |
 
@@ -217,7 +239,9 @@ INDICCONFORMER_URL=http://127.0.0.1:8001
 ```text
 ├── public/
 │   ├── images/vocab/     # Visual SVG illustrations (apple, water, no, yes, city, road, etc.)
-│   └── sounds/           # Audio effects (correct, wrong, completion, click)
+│   ├── sounds/           # Audio effects (correct, wrong, completion, click)
+│   ├── manifest.json     # PWA manifest
+│   └── sw.js             # Production Service Worker (app shell & push notifications)
 ├── src/
 │   ├── components/       # Reusable UI widgets (AudioButton, WordBank, Navigation, AdminRoute, etc.)
 │   ├── data/             # Curated lesson sets, alphabets, stroke data, stories, questions
@@ -242,29 +266,25 @@ INDICCONFORMER_URL=http://127.0.0.1:8001
 │   │   ├── Welcome/      # Welcome / entry screen
 │   │   └── Writing/      # Canvas character stroke tracing
 │   ├── services/         # Auth, Admin, DB, SM-2 Spaced Repetition, Game Engine, Audio,
-│   │                     # Adaptive + Dynamic Lesson engines, Exercise Pool, AI/Tutor,
+│   │                     # Adaptive + Dynamic Lesson engines, Answer Validation, Exercise Submission,
+│   │                     # Explanations, Reward Engine, Learning Outcomes, Exercise Pool, AI/Tutor,
 │   │                     # Mistake, Notification, Learner Model, Theme Context,
-│   │                     # uiTranslations.js (584 keys × 8 languages)
+│   │                     # uiTranslations.js (602 keys × 8 languages)
 │   └── utils/            # Confetti, Canvas tracing algorithms, Web Audio effects
-├── api/                  # Vercel serverless handlers (lessons, translate, tts,
+├── api/                  # 8 Vercel serverless handlers (lessons, translate, tts, tutor,
 │                         # speech-to-text, learning-plan, assessment-questions, push)
 ├── server/
-│   ├── routes/           # Express endpoint routers (translation, speech, lessons, tts,
-│   │                     # indicNlp, push) — all mounted under /api
-│   └── services/         # Lesson engine, Indic NLP client adapters, TTS, speech, push
+│   ├── routes/           # 7 Express endpoint routers (translation, speech, lessons, tts,
+│   │                     # indicNlp, push, tutor) — all mounted under /api
+│   └── services/         # Lesson engine, Generative Tutor, Indic NLP adapters, TTS, speech, push
 ├── scripts/              # Build, deploy & verification utilities
-│   ├── runAllTests.mjs   # Unified test runner (12 suites, single Node process)
-│   ├── buildProduction.mjs
-│   ├── deployVercelAPI.mjs
-│   ├── inspectLiveDomain.mjs
-│   └── smokeTest.mjs
 ├── docs/                 # Architecture & foundation documentation (INDIC_NLP_FOUNDATION.md)
-├── scratch/              # Local diagnostics, benchmarks & measurement harnesses
 ├── supabase/
 │   ├── schema.sql        # Core DB schema with RLS policies
 │   └── migrations/       # Incremental database migrations
-├── tests/                # Automated verification suites (Admin, Games, Assessment, State,
-│                         # NLP, Localization, PWA, Speaking Audio, Tutor, SM-2, Lesson UX)
+├── tests/                # Automated unit, localization, PWA & Playwright E2E test suites
+├── playwright.config.mjs # Playwright E2E configuration
+├── vercel.json           # Vercel SPA rewrites, API routing & PWA headers
 ├── AGENTS.md             # Persistent project rules & AI memory
 └── README.md             # This document
 ```
