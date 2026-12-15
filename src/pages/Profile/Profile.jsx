@@ -73,6 +73,36 @@ function getAvatarUrl(seed, bg = 'b6e3f4,c0aede,d1d4f9') {
   return `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(seed || 'Bharat')}&backgroundColor=${bg}`
 }
 
+function ProfileAvatar({ seed, name, bg, className = '', textClassName = 'text-2xl' }) {
+  const [failed, setFailed] = useState(false)
+  const src = getAvatarUrl(seed || name || 'Bharat', bg)
+  const initial = ((name || seed || 'B').trim()[0] || 'B').toUpperCase()
+
+  useEffect(() => {
+    setFailed(false)
+  }, [src])
+
+  if (failed) {
+    return (
+      <div
+        aria-label={name || 'Profile Avatar'}
+        className={`${className} flex items-center justify-center bg-gradient-to-br from-[#0B8F62] to-emerald-600 text-white font-black select-none`}
+      >
+        <span className={textClassName}>{initial}</span>
+      </div>
+    )
+  }
+
+  return (
+    <img
+      src={src}
+      alt={name || 'Profile Avatar'}
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  )
+}
+
 function formatMinutes(seconds, t) {
   const mins = Math.round((Number(seconds) || 0) / 60)
   const unit = t ? t('minutes_short') : 'min'
@@ -271,10 +301,11 @@ export default function Profile() {
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="flex items-start gap-4">
-                  <img
-                    src={getAvatarUrl(user?.avatar || user?.name || 'Bharat')}
-                    alt={user?.name || 'Profile Avatar'}
-                    className="w-20 h-20 rounded-3xl border-2 border-[#0B8F62] p-1 bg-white shadow-md flex-shrink-0"
+                  <ProfileAvatar
+                    seed={user?.avatar || user?.name || 'Bharat'}
+                    name={user?.name || 'Profile Avatar'}
+                    className="w-20 h-20 rounded-3xl border-2 border-[#0B8F62] p-1 bg-white dark:bg-slate-800 shadow-md flex-shrink-0"
+                    textClassName="text-3xl"
                   />
                   <div>
                     <div className="flex items-center gap-2">
@@ -386,10 +417,11 @@ export default function Profile() {
                   {t('choose_avatar')}
                 </label>
                 <div className="flex items-center gap-4 mb-3">
-                  <img
-                    src={getAvatarUrl(avatarSeed)}
-                    alt="Preview Avatar"
-                    className="w-16 h-16 rounded-2xl border-2 border-[#0B8F62] p-1 bg-white shadow-sm flex-shrink-0"
+                  <ProfileAvatar
+                    seed={avatarSeed}
+                    name={name || avatarSeed || 'Preview Avatar'}
+                    className="w-16 h-16 rounded-2xl border-2 border-[#0B8F62] p-1 bg-white dark:bg-slate-800 shadow-sm flex-shrink-0"
+                    textClassName="text-2xl"
                   />
                   <div className="flex-1">
                     <input
@@ -419,10 +451,12 @@ export default function Profile() {
                             : 'border-[#E8E6E0] dark:border-slate-800 hover:border-[#0B8F62]/50'
                         }`}
                       >
-                        <img
-                          src={getAvatarUrl(p.seed, p.bg)}
-                          alt={p.name}
-                          className="w-9 h-9 rounded-lg bg-white"
+                        <ProfileAvatar
+                          seed={p.seed}
+                          name={p.name}
+                          bg={p.bg}
+                          className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800"
+                          textClassName="text-sm"
                         />
                         <span className="text-[9px] font-bold text-[#25231F] dark:text-slate-300 truncate w-full text-center">
                           {p.name}

@@ -144,14 +144,14 @@ function AsrFallback({ targetText, languageId, onSkip }) {
       animate={{ opacity: 1, y: 0 }}
       className="text-center py-4 space-y-4"
     >
-      <div className="p-4 bg-[#F7F5EF] border border-[#E8E6E0] rounded-2xl max-w-md mx-auto">
-        <p className="text-sm font-semibold text-[#77736B] mb-3">
+      <div className="p-4 bg-[#F7F5EF] dark:bg-slate-800 border border-[#E8E6E0] dark:border-slate-700 rounded-2xl max-w-md mx-auto">
+        <p className="text-sm font-semibold text-[#77736B] dark:text-slate-200 mb-3">
           {t('speaking_unavailable_msg') || "Speaking practice isn't available on this device right now."}
         </p>
-        <p className="text-sm text-[#77736B] mb-3">
+        <p className="text-sm text-[#77736B] dark:text-slate-300 mb-3">
           {t('can_still_practice') || 'You can still practice pronunciation:'}
         </p>
-        <div className="text-2xl font-bold text-[#0B8F62] mb-3">{targetText}</div>
+        <div className="text-2xl font-bold text-[#0B8F62] dark:text-emerald-400 mb-3">{targetText}</div>
         <AudioButton
           text={targetText}
           languageId={languageId}
@@ -390,7 +390,7 @@ export default function SpeakingExercise({
           </motion.button>
 
           {/* Label */}
-          <p className="text-sm font-semibold text-[#77736B]">{micLabel()}</p>
+          <p className="text-sm font-semibold text-[#77736B] dark:text-slate-300">{micLabel()}</p>
 
           {/* Recording waveform + timer */}
           {recState === REC_STATE.RECORDING && (
@@ -400,14 +400,14 @@ export default function SpeakingExercise({
               className="flex flex-col items-center gap-2"
             >
               <MicWaveform active />
-              <div className="text-sm font-mono font-bold text-[#D84B42]">
+              <div className="text-sm font-mono font-bold text-[#D84B42] dark:text-rose-400">
                 {formatTime(elapsed)}
-                <span className="text-xs text-[#77736B] ml-2">/ {formatTime(MAX_RECORDING_SECONDS)}</span>
+                <span className="text-xs text-[#77736B] dark:text-slate-300 ml-2">/ {formatTime(MAX_RECORDING_SECONDS)}</span>
               </div>
               <button
                 type="button"
                 onClick={() => speechRecognitionService.stop()}
-                className="text-xs text-[#77736B] underline hover:text-[#25231F]"
+                className="text-xs text-[#77736B] dark:text-slate-300 underline hover:text-[#25231F] dark:hover:text-white"
               >
                 {t('stop') || 'Stop'}
               </button>
@@ -416,7 +416,7 @@ export default function SpeakingExercise({
 
           {/* Privacy notice */}
           {recState === REC_STATE.IDLE && asrSupported && (
-            <p className="text-[10px] text-[#77736B] max-w-xs mx-auto">
+            <p className="text-[10px] text-[#77736B] dark:text-slate-400 max-w-xs mx-auto">
               {t('speaking_privacy_notice') || 'Your recording is used only to check your pronunciation.'}
             </p>
           )}
@@ -445,14 +445,14 @@ export default function SpeakingExercise({
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="p-3 bg-[#F39A45]/10 border border-[#F39A45] text-[#25231F] text-sm rounded-xl max-w-md mx-auto"
+            className="p-3 bg-[#F39A45]/10 border border-[#F39A45] text-[#25231F] dark:text-slate-100 text-sm rounded-xl max-w-md mx-auto"
           >
             <p className="font-semibold text-[#F39A45] mb-1">
               {isTechError ? (t('technical_issue') || 'Technical issue') : (t('could_not_understand') || 'Could not understand')}
             </p>
             <p>{errorMsg}</p>
             {isTechError && (
-              <p className="text-xs text-[#77736B] mt-1">
+              <p className="text-xs text-[#77736B] dark:text-slate-300 mt-1">
                 {t('technical_issue_no_penalty') || "This technical issue won't affect your score."}
               </p>
             )}

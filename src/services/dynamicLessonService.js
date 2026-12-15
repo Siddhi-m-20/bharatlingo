@@ -15,6 +15,7 @@ import {
 import { getLearnerProfile, getSkillProficiencies, TOPIC_CATEGORIES } from './learnerModel.js'
 import { generateAssessmentSuite } from './exercisePool.js'
 import { getLocalizedTopicName } from '../data/translations.js'
+import { getCurriculumObjectiveByTopic, getCurriculumPath } from '../data/curriculum.js'
 
 
 const API_BASE = '/api'
@@ -25,14 +26,21 @@ const API_BASE = '/api'
  * not a shortened static seed lesson.
  */
 export function getLessonLibrary({ languageId, siteLanguage = 'en' }) {
-  return TOPIC_CATEGORIES.map((topic) => ({
-    id: `${languageId}-adaptive-${topic.id}`,
-    topicId: topic.id,
-    title: getLocalizedTopicName(topic.id, siteLanguage) || topic.name,
-    targetLanguageId: languageId,
-    questionCount: 15,
-    difficulty: 3,
-  }))
+  const totalObjectives = getCurriculumPath(languageId).length
+  return TOPIC_CATEGORIES.map((topic) => {
+    const objective = getCurriculumObjectiveByTopic(topic.id)
+    return {
+      id: `${languageId}-adaptive-${topic.id}`,
+      topicId: topic.id,
+      title: getLocalizedTopicName(topic.id, siteLanguage) || topic.name,
+      targetLanguageId: languageId,
+      questionCount: 15,
+      difficulty: 3,
+      curriculumObjective: objective,
+      curriculumPosition: objective?.order || null,
+      curriculumTotal: totalObjectives,
+    }
+  })
 }
 
 async function apiFetch(path, options = {}) {

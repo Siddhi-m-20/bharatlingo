@@ -70,16 +70,16 @@ export default function ReadingExercise({
 
             if (showResult) {
               if (option === correctAnswer) {
-                btnStyle += ' border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold'
+                btnStyle += ' border-emerald-500 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 font-bold'
               } else if (isSelected) {
-                btnStyle += ' border-rose-500 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                btnStyle += ' border-rose-500 bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200'
               } else {
-                btnStyle += ' border-slate-200 dark:border-slate-800 opacity-50'
+                btnStyle += ' border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#25231F] dark:text-slate-300 opacity-60'
               }
             } else if (isSelected) {
-              btnStyle += ' border-amber-500 bg-amber-50 dark:bg-amber-950/30'
+              btnStyle += ' border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-950 dark:text-amber-100'
             } else {
-              btnStyle += ' border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-300 dark:hover:border-slate-700'
+              btnStyle += ' border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#25231F] dark:text-slate-100 hover:border-amber-400 dark:hover:border-amber-400/70'
             }
 
             return (

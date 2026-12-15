@@ -12,6 +12,7 @@
 
 import { getMistakes, recordMistake as recordMistakeInBank, updateWordMastery, getMasteryMap } from './mistakeService.js'
 import { getDueSM2Items, recordSM2Review, getSM2Stats, getSM2ItemsByLanguage } from './spacedRepetition.js'
+import { getConceptForTopic } from '../data/curriculum.js'
 
 
 const LEARNER_STATS_KEY = 'bharatlingo_learner_stats_v2'
@@ -76,6 +77,44 @@ export function inferTopicCategory(item) {
   if (/is|are|am|was|were|will|want|have|need|hawa|pahije|karenge|chahiye|grammar|verb/i.test(text)) return 'grammar'
 
   return 'everyday'
+}
+
+function normalizeConceptIds(exercise, topicId) {
+  const declared = [
+    ...(Array.isArray(exercise?.conceptsTaught) ? exercise.conceptsTaught : []),
+    ...(Array.isArray(exercise?.conceptsAssessed) ? exercise.conceptsAssessed : []),
+  ].filter(Boolean)
+  const topicConcept = getConceptForTopic(topicId)?.id
+  return Array.from(new Set([...declared, ...(topicConcept ? [topicConcept] : [])]))
+}
+
+function updateConceptMastery(profile, conceptId, isCorrect) {
+  const existing = profile.concepts[conceptId] || {
+    id: conceptId,
+    attempts: 0,
+    correct: 0,
+    accuracy: 0,
+    masteryScore: 0,
+    isMastered: false,
+    consecutiveMistakes: 0,
+    lastAttemptAt: null,
+  }
+  const attempts = existing.attempts + 1
+  const correct = existing.correct + (isCorrect ? 1 : 0)
+  const accuracy = Math.round((correct / attempts) * 100)
+  const masteryScore = Math.round((existing.masteryScore * 0.6) + ((isCorrect ? 100 : 20) * 0.4))
+  profile.concepts[conceptId] = {
+    ...existing,
+    attempts,
+    correct,
+    accuracy,
+    masteryScore,
+    // Two successful retrieval opportunities are required before a concept can
+    // unlock dependants; a single lucky recognition answer is not enough.
+    isMastered: attempts >= 2 && accuracy >= 70 && masteryScore >= 60,
+    consecutiveMistakes: isCorrect ? 0 : (existing.consecutiveMistakes || 0) + 1,
+    lastAttemptAt: new Date().toISOString(),
+  }
 }
 
 /**
@@ -147,6 +186,9 @@ export function getLearnerProfile(languageId = 'hi', existingStats = null) {
       ...defaultTopics,
       ...(rawLang.topics || {}),
     },
+    concepts: {
+      ...(rawLang.concepts || {}),
+    },
     recentHistory: Array.isArray(rawLang.recentHistory) ? rawLang.recentHistory : [],
     lastUpdated: rawLang.lastUpdated || new Date().toISOString(),
   }
@@ -169,6 +211,7 @@ export function recordExerciseAttempt(languageId, exercise, isCorrect, options =
   const skill = inferSkillType(exercise)
   const topicId = inferTopicCategory(exercise)
   const word = exercise.targetWord || exercise.word || exercise.correctAnswer
+  const conceptIds = normalizeConceptIds(exercise, topicId)
 
   // 1. Update overall counts
   profile.totalAttempts += 1
@@ -209,6 +252,13 @@ export function recordExerciseAttempt(languageId, exercise, isCorrect, options =
   t.accuracy = Math.round((t.correct / t.attempts) * 100)
   t.lastPracticedAt = new Date().toISOString()
 
+  // Concept state is a first-class, durable learner signal. It is updated for
+  // both taught and assessed concepts so later activity selection can distinguish
+  // a new objective from a weak one without losing language-specific content.
+  for (const conceptId of conceptIds) {
+    updateConceptMastery(profile, conceptId, isCorrect)
+  }
+
   // Dynamic topic mastery levels (1: Novice, 2: Apprentice, 3: Competent, 4: Proficient, 5: Mastered)
   if (t.attempts >= 15 && t.accuracy >= 90) t.masteryLevel = 5
   else if (t.attempts >= 10 && t.accuracy >= 80) t.masteryLevel = 4
@@ -225,6 +275,7 @@ export function recordExerciseAttempt(languageId, exercise, isCorrect, options =
     isCorrect,
     timeSpentMs,
     speechScore,
+    conceptIds,
     timestamp: new Date().toISOString(),
   })
   if (profile.recentHistory.length > 20) {
@@ -308,6 +359,26 @@ export function getWeakAreas(languageId = 'hi') {
     skills: weakSkills.sort((a, b) => a.score - b.score),
     hasWeaknesses: weakTopics.length > 0 || weakSkills.length > 0,
   }
+}
+
+export function getConceptMastery(languageId = 'hi') {
+  return getLearnerProfile(languageId).concepts || {}
+}
+
+export function isConceptMastered(languageId, conceptId, profile = null) {
+  const state = (profile || getLearnerProfile(languageId)).concepts?.[conceptId]
+  return Boolean(state?.isMastered)
+}
+
+export function getWeakConcepts(languageId = 'hi', profile = null) {
+  const activeProfile = profile || getLearnerProfile(languageId)
+  return Object.values(activeProfile.concepts || {})
+    .filter((concept) => concept.attempts > 0 && !concept.isMastered)
+    .sort((a, b) => {
+      const aRisk = (a.consecutiveMistakes || 0) * 100 + (100 - (a.masteryScore || 0))
+      const bRisk = (b.consecutiveMistakes || 0) * 100 + (100 - (b.masteryScore || 0))
+      return bRisk - aRisk
+    })
 }
 
 /**

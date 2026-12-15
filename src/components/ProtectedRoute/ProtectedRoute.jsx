@@ -20,6 +20,10 @@ export default function ProtectedRoute({ children }) {
   const isOnboarded = hasUserCompletedOnboarding(user)
   const isAssessed = hasUserCompletedAssessment(user)
   const currentPath = location.pathname
+  let showAssessmentPlan = false
+  try {
+    showAssessmentPlan = sessionStorage.getItem('bharatlingo_assessment_plan_pending') === '1'
+  } catch {}
 
   // 1. Incomplete onboarding: only /onboarding is accessible
   if (!isOnboarded) {
@@ -37,8 +41,9 @@ export default function ProtectedRoute({ children }) {
     return children
   }
 
-  // 3. Fully onboarded and assessed: visiting /onboarding or /assessment redirects to /dashboard
-  if (currentPath === '/onboarding' || currentPath === '/assessment') {
+  // 3. Fully onboarded and assessed: visiting /onboarding or /assessment redirects to /dashboard,
+  //    except while the personalized plan screen is still being shown right after completion.
+  if (currentPath === '/onboarding' || (currentPath === '/assessment' && !showAssessmentPlan)) {
     return <Navigate to="/dashboard" replace />
   }
 

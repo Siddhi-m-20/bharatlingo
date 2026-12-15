@@ -113,6 +113,28 @@ export const promptTemplates = {
     ta: (w) => `"${w}" என்பதற்கான சரியான சொல்லை தட்டச்சு செய்க:`,
     te: (w) => `"${w}" కొరకు సరైన పదాన్ని టైప్ చేయండి:`,
   },
+  // Script writing (productive writing in target script)
+  script_writing: {
+    en: (w) => `Write "${w}" in the target script`,
+    hi: (w) => `"${w}" को लक्ष्य लिपि में लिखें`,
+    mr: (w) => `"${w}" लक्ष्य लिपीत लिहा`,
+    gu: (w) => `"${w}" ને લક્ષ્ય લિપિમાં લખો`,
+    bn: (w) => `"${w}" লক্ষ্য লিপিতে লিখুন`,
+    pa: (w) => `"${w}" ਨੂੰ ਟਾਰਗੇਟ ਸਕ੍ਰਿਪਟ ਵਿੱਚ ਲਿਖੋ`,
+    ta: (w) => `"${w}" ஐ இலக்கு எழுத்தில் எழுதுங்கள்`,
+    te: (w) => `"${w}" ను లక్ష్య లిపిలో రాయండి`,
+  },
+  // Listening comprehension (dialogue + question)
+  listening_comprehension: {
+    en: (q) => `Listen and answer: ${q}`,
+    hi: (q) => `सुनें और उत्तर दें: ${q}`,
+    mr: (q) => `ऐका आणि उत्तर द्या: ${q}`,
+    gu: (q) => `સાંભળો અને જવાબ આપો: ${q}`,
+    bn: (q) => `শুনুন এবং উত্তর দিন: ${q}`,
+    pa: (q) => `ਸੁਣੋ ਅਤੇ ਜਵਾਬ ਦਿਓ: ${q}`,
+    ta: (q) => `கேளுங்கள் மற்றும் பதிலளிக்கவும்: ${q}`,
+    te: (q) => `వినండి మరియు సమాధానం ఇవ్వండి: ${q}`,
+  },
 }
 
 // Master multilingual dictionary for core vocabulary

@@ -309,28 +309,9 @@ export default function GameArena() {
                         const isMatched = matchedPairs.has(item.id)
                         const isSelected = selectedLeft === item.id
                         return (
-                          <button
+                          <div
                             key={`left-${item.id}`}
-                            type="button"
-                            disabled={isMatched || Boolean(feedback)}
-                            onClick={() => {
-                              setSelectedLeft(item.id)
-                              if (selectedRight) {
-                                if (selectedRight === item.id) {
-                                  const nextMatched = new Set([...matchedPairs, item.id])
-                                  setMatchedPairs(nextMatched)
-                                  setSelectedLeft(null)
-                                  setSelectedRight(null)
-                                  if (nextMatched.size === currentRound.pairs.length) {
-                                    handleAnswer(true, t('all_pairs_matched') || 'All pairs matched flawlessly!')
-                                  }
-                                } else {
-                                  setSelectedLeft(null)
-                                  setSelectedRight(null)
-                                }
-                              }
-                            }}
-                            className={`w-full p-3.5 rounded-2xl border-2 text-left font-black text-sm transition-all cursor-pointer ${
+                            className={`w-full rounded-2xl border-2 font-black text-sm transition-all flex items-center justify-between ${
                               isMatched
                                 ? 'border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 opacity-60'
                                 : isSelected
@@ -338,20 +319,39 @@ export default function GameArena() {
                                 : 'border-[#E8E6E0] dark:border-slate-800 bg-white dark:bg-slate-900 text-[#25231F] dark:text-white hover:border-[#0B8F62]/40'
                             }`}
                           >
-                            <div className="flex items-center justify-between">
+                            <button
+                              type="button"
+                              disabled={isMatched || Boolean(feedback)}
+                              onClick={() => {
+                                setSelectedLeft(item.id)
+                                if (selectedRight) {
+                                  if (selectedRight === item.id) {
+                                    const nextMatched = new Set([...matchedPairs, item.id])
+                                    setMatchedPairs(nextMatched)
+                                    setSelectedLeft(null)
+                                    setSelectedRight(null)
+                                    if (nextMatched.size === currentRound.pairs.length) {
+                                      handleAnswer(true, t('all_pairs_matched') || 'All pairs matched flawlessly!')
+                                    }
+                                  } else {
+                                    setSelectedLeft(null)
+                                    setSelectedRight(null)
+                                  }
+                                }
+                              }}
+                              className="flex-1 p-3.5 text-left cursor-pointer disabled:cursor-default"
+                            >
                               <span>{item.text}</span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handlePlayAudio(item.text)
-                                }}
-                                className="text-slate-400 hover:text-[#0B8F62]"
-                              >
-                                <Volume2 size={15} />
-                              </button>
-                            </div>
-                          </button>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={t('listen') || 'Listen'}
+                              onClick={() => handlePlayAudio(item.text)}
+                              className="p-3.5 pl-1 text-slate-400 hover:text-[#0B8F62] cursor-pointer"
+                            >
+                              <Volume2 size={15} />
+                            </button>
+                          </div>
                         )
                       })}
                     </div>

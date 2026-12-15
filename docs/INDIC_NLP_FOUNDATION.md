@@ -19,15 +19,15 @@ Curated lesson data + canonical stroke references
 
 ## Research resource register
 
-| Resource | Intended role | Status | License / adoption note |
-|---|---|---|---|
-| IndicXlit / Aksharantar | Roman ↔ native-script transliteration | Adapter ready | IndicXlit code/models are MIT; validate Aksharantar dataset terms before redistribution. |
-| IndicTrans2 / BPCC | Translation and bilingual explanations | Existing optional service | Artifact licenses vary by corpus; preserve attribution and review each data split. |
-| IndicBERT | Difficulty, similarity, intent, and learner-error features | Future server-side model | MIT model; model-card access conditions still apply. |
-| IndicBART | Curated-content assistance and question-generation experiments | Future, human-reviewed pipeline | MIT model; never publish generated exercises without linguistic review. |
-| IndicNLG Suite | Evaluation/fine-tuning research | Dataset evaluation only | Some datasets are CC BY-NC; not safe for commercial embedding without review. |
-| Dakshina / handwriting trajectory data | Transliteration and future handwriting evaluation | Research only | Do not treat trajectories or OCR images as canonical teaching stroke order. |
-| Wikimedia stroke references | Canonical writing-reference investigation | Manual verification required | Check source page and license per asset before inclusion. |
+| Resource                               | Intended role                                                  | Status                          | License / adoption note                                                                  |
+| -------------------------------------- | -------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
+| IndicXlit / Aksharantar                | Roman ↔ native-script transliteration                         | Adapter ready                   | IndicXlit code/models are MIT; validate Aksharantar dataset terms before redistribution. |
+| IndicTrans2 / BPCC                     | Translation and bilingual explanations                         | Existing optional service       | Artifact licenses vary by corpus; preserve attribution and review each data split.       |
+| IndicBERT                              | Difficulty, similarity, intent, and learner-error features     | Future server-side model        | MIT model; model-card access conditions still apply.                                     |
+| IndicBART                              | Curated-content assistance and question-generation experiments | Future, human-reviewed pipeline | MIT model; never publish generated exercises without linguistic review.                  |
+| IndicNLG Suite                         | Evaluation/fine-tuning research                                | Dataset evaluation only         | Some datasets are CC BY-NC; not safe for commercial embedding without review.            |
+| Dakshina / handwriting trajectory data | Transliteration and future handwriting evaluation              | Research only                   | Do not treat trajectories or OCR images as canonical teaching stroke order.              |
+| Wikimedia stroke references            | Canonical writing-reference investigation                      | Manual verification required    | Check source page and license per asset before inclusion.                                |
 
 ## Provider contract
 

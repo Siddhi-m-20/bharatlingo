@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useRef } from 'react'
+import { hash, compare } from 'bcryptjs'
 import { supabase, isSupabaseConfigured } from './supabase'
 import { fetchUserSpacedRepetition } from './dbService'
 import { hydrateSM2FromCloud, clearSM2Data } from './spacedRepetition'
@@ -25,9 +26,12 @@ import {
   mergeUserProfiles,
 } from './authUtils.js'
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const isValidUuid = (id) => typeof id === 'string' && UUID_RE.test(id)
+
 // Helper: Synchronize user's cloud spaced repetition deck into local storage
 async function syncUserSpacedRepetition(userId) {
-  if (!userId || !isSupabaseConfigured() || !supabase) return
+  if (!isValidUuid(userId) || !isSupabaseConfigured() || !supabase) return
   try {
     const remoteSM2 = await fetchUserSpacedRepetition(userId)
     if (remoteSM2?.success && remoteSM2.itemsByLanguage) {
@@ -56,7 +60,7 @@ export function AuthProvider({ children }) {
 
   // Helper to sync user profile state to Supabase safely
   const syncProfileToSupabase = async (profile) => {
-    if (!isSupabaseConfigured() || !supabase || !profile?.id) return
+    if (!isSupabaseConfigured() || !supabase || !isValidUuid(profile?.id)) return
     try {
       const dbUpdates = mapUserUpdatesToProfile(profile)
       if (Object.keys(dbUpdates).length > 0) {
@@ -311,7 +315,7 @@ export function AuthProvider({ children }) {
       throw new Error('An account with this email already exists.')
     }
 
-    const hashedPassword = await bcryptjs.hash(password, 10)
+    const hashedPassword = await hash(password, 10)
 
     const newUser = {
       id: 'local_' + Date.now().toString(),
@@ -420,7 +424,7 @@ export function AuthProvider({ children }) {
       let isMatch = false
       if (found.password) {
         if (found.password.startsWith('$2a$') || found.password.startsWith('$2b$')) {
-          isMatch = await bcryptjs.compare(password, found.password)
+          isMatch = await compare(password, found.password)
         } else {
           isMatch = found.password === password
         }
@@ -544,8 +548,8 @@ export function AuthProvider({ children }) {
     const resolvedUpdates = typeof updates === 'function' ? updates(currentUser) : updates
     const updatedUser = { ...currentUser, ...resolvedUpdates }
 
-    // Update in Supabase if active
-    if (isSupabaseConfigured() && supabase && currentUser.id) {
+    // Update in Supabase if active and backed by a real Supabase UUID user
+    if (isSupabaseConfigured() && supabase && isValidUuid(currentUser.id)) {
       const dbUpdates = mapUserUpdatesToProfile(resolvedUpdates)
       if (Object.keys(dbUpdates).length > 0) {
         let { error } = await supabase

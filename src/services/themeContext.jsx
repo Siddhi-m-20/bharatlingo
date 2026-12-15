@@ -81,8 +81,10 @@ export function ThemeProvider({ children }) {
       // Apply Tailwind dark class for dark-mode utilities
       if (theme === 'dark') {
         document.documentElement.classList.add('dark')
+        document.documentElement.style.colorScheme = 'dark'
       } else {
         document.documentElement.classList.remove('dark')
+        document.documentElement.style.colorScheme = 'light'
       }
       // Apply data-theme attribute so CSS variable themes (saffron, emerald, dark) work
       document.documentElement.setAttribute('data-theme', theme)

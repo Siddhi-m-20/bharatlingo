@@ -60,6 +60,8 @@ export default function Onboarding() {
   const [selectedPreferredLang, setSelectedPreferredLang] = useState(user?.preferredLanguage || 'en')
   const [selectedTargetLang, setSelectedTargetLang] = useState(user?.learningLanguage || '')
   const [selectedGoal, setSelectedGoal]             = useState(user?.goal || '')
+  const [submitting, setSubmitting]                 = useState(false)
+  const [saveError, setSaveError]                   = useState('')
 
   const handleNext = () => {
     if (currentStep < STEPS.GOAL) {
@@ -84,20 +86,30 @@ export default function Onboarding() {
   }
 
   const completeOnboarding = async () => {
-    await updateUser({
-      ageRange: selectedAge,
-      preferredLanguage: selectedPreferredLang,
-      learningLanguage: selectedTargetLang,
-      goal: selectedGoal,
-      dailyGoal: user?.dailyGoal || 10,
-      hasCompletedAssessment: false,
-      assessmentScore: null,
-      learningPlan: null,
-    })
+    if (submitting) return
+    setSubmitting(true)
+    setSaveError('')
     try {
-      sessionStorage.removeItem('bharatlingo_onboarding_step')
-    } catch {}
-    navigate('/assessment')
+      await updateUser({
+        ageRange: selectedAge,
+        preferredLanguage: selectedPreferredLang,
+        learningLanguage: selectedTargetLang,
+        goal: selectedGoal,
+        dailyGoal: user?.dailyGoal || 10,
+        hasCompletedAssessment: false,
+        assessmentScore: null,
+        learningPlan: null,
+      })
+      try {
+        sessionStorage.removeItem('bharatlingo_onboarding_step')
+      } catch {}
+      navigate('/assessment')
+    } catch (err) {
+      console.error('Failed to complete onboarding:', err)
+      setSaveError(t('onboarding_save_failed'))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const isStepValid = () => {
@@ -120,10 +132,10 @@ export default function Onboarding() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -50 }}
           >
-            <h2 className="text-2xl font-bold text-[#25231F] dark:text-white mb-2">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#25231F] dark:text-white mb-1">
               {t('how_old_are_you')}
             </h2>
-            <p className="text-slate-600 dark:text-slate-200 font-medium mb-6">
+            <p className="text-sm text-slate-600 dark:text-slate-300 font-medium mb-4">
               {t('age_desc')}
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -134,7 +146,7 @@ export default function Onboarding() {
                     key={range.id}
                     type="button"
                     className={`
-                      p-4 rounded-2xl border-2 text-left transition-all
+                      p-3.5 sm:p-4 rounded-2xl border-2 text-left transition-all
                       ${isSelected
                         ? 'border-[#0B8F62] dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 shadow-lg ring-2 ring-[#0B8F62]/40'
                         : 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/50'
@@ -173,13 +185,13 @@ export default function Onboarding() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -50 }}
           >
-            <h2 className="text-2xl font-bold text-[#25231F] dark:text-white mb-2">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#25231F] dark:text-white mb-1">
               {t('what_preferred_language')}
             </h2>
-            <p className="text-slate-600 dark:text-slate-200 font-medium mb-6">
+            <p className="text-sm text-slate-600 dark:text-slate-300 font-medium mb-4">
               {t('preferred_lang_desc')}
             </p>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {languages.map((lang) => (
                 <LanguageCard
                   key={lang.id}
@@ -200,13 +212,13 @@ export default function Onboarding() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -50 }}
           >
-            <h2 className="text-2xl font-bold text-[#25231F] dark:text-white mb-2">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#25231F] dark:text-white mb-1">
               {t('what_want_to_learn')}
             </h2>
-            <p className="text-slate-600 dark:text-slate-200 font-medium mb-6">
+            <p className="text-sm text-slate-600 dark:text-slate-300 font-medium mb-4">
               {t('target_lang_desc')}
             </p>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {languages
                 .filter((lang) => lang.id !== selectedPreferredLang)
                 .map((lang) => (
@@ -229,13 +241,13 @@ export default function Onboarding() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -50 }}
           >
-            <h2 className="text-2xl font-bold text-[#25231F] dark:text-white mb-2">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#25231F] dark:text-white mb-1">
               {t('whats_your_goal')}
             </h2>
-            <p className="text-slate-600 dark:text-slate-200 font-medium mb-6">
+            <p className="text-sm text-slate-600 dark:text-slate-300 font-medium mb-4">
               {t('goal_desc')}
             </p>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {GOALS.map((goal) => {
                 const isSelected = selectedGoal === goal.id
                 return (
@@ -243,7 +255,7 @@ export default function Onboarding() {
                     key={goal.id}
                     type="button"
                     className={`
-                      p-6 rounded-2xl border-2 text-left transition-all
+                      p-3.5 sm:p-4 rounded-2xl border-2 text-left transition-all
                       ${isSelected
                         ? 'border-[#0B8F62] dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 shadow-lg ring-2 ring-[#0B8F62]/40'
                         : 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/50'
@@ -253,8 +265,8 @@ export default function Onboarding() {
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
                   >
-                    <div className="text-3xl mb-2">{goal.icon}</div>
-                    <p className={`font-semibold ${isSelected ? 'text-emerald-950 dark:text-emerald-100 font-extrabold' : 'text-[#25231F] dark:text-white'}`}>
+                    <div className="text-2xl mb-1.5">{goal.icon}</div>
+                    <p className={`text-sm font-semibold ${isSelected ? 'text-emerald-950 dark:text-emerald-100 font-extrabold' : 'text-[#25231F] dark:text-white'}`}>
                       {t(goal.key)}
                     </p>
                   </motion.button>
@@ -270,15 +282,15 @@ export default function Onboarding() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F5EF] dark:bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl">
+    <div className="min-h-screen bg-[#F7F5EF] dark:bg-slate-950 flex items-center justify-center px-4 py-4 sm:py-6">
+      <div className="w-full max-w-3xl">
         {/* Header */}
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-4">
-            <div className="w-10 h-10 rounded-full bg-[#0B8F62] flex items-center justify-center text-white font-bold text-lg">
+        <div className="mb-4">
+          <div className="flex items-center justify-between mb-2.5">
+            <div className="w-9 h-9 rounded-full bg-[#0B8F62] flex items-center justify-center text-white font-bold text-base">
               भा
             </div>
-            <div className="text-sm text-slate-700 dark:text-slate-200 font-bold">
+            <div className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 font-bold">
               {t('step_x_of_y', `Step ${currentStep + 1} of ${TOTAL_STEPS}`, { current: currentStep + 1, total: TOTAL_STEPS })}
             </div>
           </div>
@@ -292,7 +304,7 @@ export default function Onboarding() {
             />
           </div>
           {/* Step dots */}
-          <div className="flex gap-1.5 mt-3 justify-center">
+          <div className="flex gap-1.5 mt-2.5 justify-center">
             {Array.from({ length: TOTAL_STEPS }).map((_, i) => (
               <div
                 key={i}
@@ -307,20 +319,26 @@ export default function Onboarding() {
         </div>
 
         {/* Card */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-lg border border-[#E8E6E0] dark:border-slate-800 p-6 md:p-8">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-lg border border-[#E8E6E0] dark:border-slate-800 p-4 sm:p-6">
           <AnimatePresence mode="wait">
             {renderStep()}
           </AnimatePresence>
 
-          <div className="flex justify-between mt-8">
+          {saveError && (
+            <div className="mt-4 p-3 rounded-xl bg-[#D84B42]/10 border border-[#D84B42] text-[#D84B42] text-sm font-medium">
+              {saveError}
+            </div>
+          )}
+
+          <div className="flex justify-between mt-5 sm:mt-6">
             {currentStep > STEPS.AGE ? (
-              <Button variant="ghost" onClick={handleBack} className="text-slate-700 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 font-bold">
+              <Button variant="ghost" onClick={handleBack} disabled={submitting} className="text-slate-700 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 font-bold">
                 {t('back')}
               </Button>
             ) : (
               <div />
             )}
-            <Button onClick={handleNext} disabled={!isStepValid()}>
+            <Button onClick={handleNext} disabled={!isStepValid() || submitting}>
               {currentStep === STEPS.GOAL ? t('find_my_level') : t('continue')}
             </Button>
           </div>

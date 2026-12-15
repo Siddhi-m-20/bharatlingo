@@ -16,6 +16,7 @@ import SpeakingExercise from '../../components/SpeakingExercise/SpeakingExercise
 import SentenceOrderExercise from '../../components/SentenceOrderExercise/SentenceOrderExercise'
 import MatchingExercise from '../../components/MatchingExercise/MatchingExercise'
 import AudioButton from '../../components/AudioButton'
+import LanguageFlag from '../../components/LanguageFlag/LanguageFlag'
 import { digitToLanguageWord, sanitizeLanguageOptions } from '../../data/translations.js'
 
 // ── Personalized Plan Screen ─────────────────────────────────────────────────
@@ -89,7 +90,7 @@ function PersonalizedPlanScreen({ plan, user, onContinue }) {
         {/* Language info */}
         {language && (
           <div className="flex items-center gap-3 p-3 bg-white dark:bg-slate-900 rounded-xl border border-[#E8E6E0] dark:border-slate-700">
-            <span className="text-3xl">{language.flag}</span>
+            <LanguageFlag languageId={language.id} size={30} />
             <div>
               <p className="font-bold text-[#25231F] dark:text-white text-sm">
                 {`${t('learning_language') || 'Learning Language'}: ${language.name}`}
@@ -163,6 +164,7 @@ export default function Assessment() {
   const [submissionError, setSubmissionError] = useState(null)
   const [pendingAnswers, setPendingAnswers] = useState(null)
   const assessmentStartTimeRef = useRef(Date.now())
+  const assessmentSubmittedRef = useRef(false)
 
   const language = getLanguageById(user?.learningLanguage)
 
@@ -174,10 +176,12 @@ export default function Assessment() {
       navigate('/onboarding', { replace: true })
       return
     }
-    if (hasUserCompletedAssessment(user)) {
+    if (!assessmentSubmittedRef.current && hasUserCompletedAssessment(user)) {
+      try { sessionStorage.removeItem('bharatlingo_assessment_plan_pending') } catch {}
       navigate('/dashboard', { replace: true })
       return
     }
+    if (assessmentSubmittedRef.current) return
     let cancelled = false
 
     async function loadQuestions() {
@@ -288,6 +292,8 @@ export default function Assessment() {
 
   const completeAssessment = async (latestAnswers = answers) => {
     if (isSubmitting) return
+    assessmentSubmittedRef.current = true
+    try { sessionStorage.setItem('bharatlingo_assessment_plan_pending', '1') } catch {}
     setIsSubmitting(true)
     setSubmissionError(null)
     setPendingAnswers(latestAnswers)
@@ -368,6 +374,7 @@ export default function Assessment() {
 
   const handlePlanContinue = () => {
     // Signal dashboard to show the personalized plan banner
+    try { sessionStorage.removeItem('bharatlingo_assessment_plan_pending') } catch {}
     sessionStorage.setItem('bharatlingo_just_assessed', '1')
     navigate('/dashboard')
   }
@@ -721,18 +728,18 @@ export default function Assessment() {
   const q = questions[currentQuestion]
 
   return (
-    <div className="min-h-screen bg-[#F7F5EF] dark:bg-slate-950 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#F7F5EF] dark:bg-slate-950 flex items-center justify-center px-4 py-4 sm:py-6">
       <div className="w-full max-w-2xl">
         {/* Header */}
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-3">
+        <div className="mb-4">
+          <div className="flex items-center justify-between mb-2.5">
             <div>
-              <h1 className="text-xl font-black text-[#25231F] dark:text-white">{t('find_your_starting_level')}</h1>
+              <h1 className="text-lg sm:text-xl font-black text-[#25231F] dark:text-white">{t('find_your_starting_level')}</h1>
               {language && (
-                <p className="text-xs text-[#77736B] dark:text-slate-400 flex items-center gap-1 mt-0.5">
-                  <span>{language.flag}</span>
+                <p className="text-xs text-[#77736B] dark:text-slate-400 flex flex-wrap items-center gap-1.5 mt-0.5">
+                  <LanguageFlag languageId={language.id} size={16} />
                   <span>{t('learning_prefix')} {language.nativeName || language.name}</span>
-                  <span className="ml-2 font-semibold text-[#0B8F62]">{t('questions_in_prefix')} {getLanguageById(user?.preferredLanguage || 'en')?.nativeName || getLanguageById(user?.preferredLanguage || 'en')?.name}</span>
+                  <span className="sm:ml-1 font-semibold text-[#0B8F62] dark:text-emerald-400">{t('questions_in_prefix')} {getLanguageById(user?.preferredLanguage || 'en')?.nativeName || getLanguageById(user?.preferredLanguage || 'en')?.name}</span>
                 </p>
               )}
             </div>

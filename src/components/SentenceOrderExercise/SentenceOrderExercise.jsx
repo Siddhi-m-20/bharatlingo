@@ -35,7 +35,7 @@ export default function SentenceOrderExercise({
 
   const handleDeselectWord = (item) => {
     if (disabled || showResult) return
-    setSelectedWords((prev) => [...prev, item])
+    setSelectedWords((prev) => prev.filter((w) => w.id !== item.id))
     setAvailableWords((prev) => [...prev, item])
   }
 
@@ -106,7 +106,7 @@ export default function SentenceOrderExercise({
             layout
             onClick={() => handleSelectWord(item)}
             disabled={disabled || showResult}
-            className="px-4 py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 font-bold text-sm md:text-base shadow-sm hover:border-amber-400 hover:bg-amber-50/50 dark:hover:bg-slate-800 active:scale-95 transition-all cursor-pointer"
+            className="px-4 py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm md:text-base shadow-sm hover:border-amber-400 hover:bg-amber-50/50 dark:hover:bg-slate-700 active:scale-95 transition-all cursor-pointer"
           >
             {item.word}
           </motion.button>
@@ -120,7 +120,7 @@ export default function SentenceOrderExercise({
             type="button"
             onClick={handleReset}
             disabled={selectedWords.length === 0 || disabled}
-            className="flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 disabled:opacity-40 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" /> {t('clear') || 'Clear'}
           </button>

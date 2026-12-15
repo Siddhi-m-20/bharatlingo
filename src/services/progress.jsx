@@ -1,6 +1,7 @@
-import { createContext, useContext, useState, useEffect } from 'react'
+import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useAuth } from './auth'
 import { recordLessonCompletion, syncStreakToDatabase, recordAchievementUnlock } from './dbService'
+import { updateQuestProgress, checkAchievementEligibility, computeStreak } from './rewardEngine'
 
 const ProgressContext = createContext(null)
 
@@ -24,14 +25,21 @@ export function ProgressProvider({ children }) {
   const [currentLesson, setCurrentLesson] = useState(null)
   const [lessonProgress, setLessonProgress] = useState(0)
   const [quests, setQuests] = useState(() => (user?.activeQuests && Array.isArray(user.activeQuests) && user.activeQuests.length > 0 ? user.activeQuests : DEFAULT_QUESTS))
+  const questsRef = useRef(quests)
+
+  useEffect(() => {
+    questsRef.current = quests
+  }, [quests])
 
   // Synchronize local state whenever the authoritative user object updates
   useEffect(() => {
     if (user?.gems !== undefined) {
-      setGems(Number(user.gems))
+      const nextGems = Number(user.gems)
+      setGems((prev) => (prev === nextGems ? prev : nextGems))
     }
     if (user?.activeQuests && Array.isArray(user.activeQuests) && user.activeQuests.length > 0) {
-      setQuests(user.activeQuests)
+      questsRef.current = user.activeQuests
+      setQuests((prev) => (prev === user.activeQuests ? prev : user.activeQuests))
     }
   }, [user?.gems, user?.activeQuests])
 
@@ -113,44 +121,39 @@ export function ProgressProvider({ children }) {
   }
 
   const trackQuestProgress = (type, amount = 1) => {
-    setQuests((prevQuests) => {
-      const updated = prevQuests.map((q) => {
-        if (q.claimed) return q
-        let newCurrent = q.current
-        if (type === 'xp' && q.id.startsWith('xp_')) {
-          newCurrent = Math.min(q.target, q.current + amount)
-        } else if (type === 'lesson' && q.id.startsWith('lessons_')) {
-          newCurrent = Math.min(q.target, q.current + amount)
-        } else if (type === 'practice' && q.id.startsWith('practice_')) {
-          newCurrent = Math.min(q.target, q.current + amount)
-        }
-        return {
-          ...q,
-          current: newCurrent,
-          completed: newCurrent >= q.target,
-        }
-      })
-      if (updateUser) {
-        updateUser({ activeQuests: updated })
-      }
-      return updated
+    const mapType = (t) => {
+      if (t === 'lesson') return 'lesson-complete'
+      if (t === 'practice') return 'correct-answer'
+      if (t === 'xp') return 'xp'
+      return t
+    }
+    const activityType = mapType(type)
+    const updated = updateQuestProgress({
+      quests: questsRef.current,
+      activityType,
+      amount,
     })
+    questsRef.current = updated
+    setQuests(updated)
+    if (updateUser) {
+      updateUser({ activeQuests: updated })
+    }
   }
 
   const claimQuestReward = (questId) => {
-    const q = quests.find((item) => item.id === questId)
+    const currentQuests = questsRef.current
+    const q = currentQuests.find((item) => item.id === questId)
     if (!q || !q.completed || q.claimed) return
+
+    const updated = currentQuests.map((item) => (item.id === questId ? { ...item, claimed: true } : item))
+    questsRef.current = updated
+    setQuests(updated)
+    if (updateUser) {
+      updateUser({ activeQuests: updated })
+    }
 
     if (q.rewardXP) addXP(q.rewardXP)
     if (q.rewardGems) addGems(q.rewardGems)
-
-    setQuests((prev) => {
-      const updated = prev.map((item) => (item.id === questId ? { ...item, claimed: true } : item))
-      if (updateUser) {
-        updateUser({ activeQuests: updated })
-      }
-      return updated
-    })
   }
 
   // Dynamic consecutive day streak calculation with freeze support

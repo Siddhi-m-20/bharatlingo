@@ -22,8 +22,11 @@ import {
   getWeakAreas,
   getStrongAreas,
   getReviewCandidates,
+  getWeakConcepts,
+  isConceptMastered,
   TOPIC_CATEGORIES,
 } from './learnerModel.js'
+import { getConceptForTopic, getCurriculumPath } from '../data/curriculum.js'
 import {
   createPictureChoiceExercise,
   createWordToMeaningMCQ,
@@ -123,11 +126,64 @@ function extractVocabForTopic(seedLessons, topicId, count = 10) {
 /**
  * Intelligent Topic Selection based on Learner Model
  */
-function selectAdaptiveTopic(profile, weakAreas, requestedTopicId = null) {
-  if (requestedTopicId) {
-    const found = TOPIC_CATEGORIES.find((t) => t.id === requestedTopicId)
-    if (found) return found
+function getFirstUnmasteredPrerequisite(topicId, profile, visited = new Set()) {
+  if (visited.has(topicId)) return null
+  visited.add(topicId)
+  const concept = getConceptForTopic(topicId)
+  if (!concept) return null
+  for (const prerequisiteConceptId of concept.prerequisiteConcepts) {
+    if (!isConceptMastered(profile.languageId, prerequisiteConceptId, profile)) {
+      const prerequisite = prerequisiteConceptId.replace(/^concept-/, '')
+      return getFirstUnmasteredPrerequisite(prerequisite, profile, visited) || prerequisite
+    }
   }
+  return null
+}
+
+/**
+ * Select an eligible primary objective without allowing a concept to leapfrog
+ * its graph dependencies. It returns selection metadata for tests and future
+ * UI explanations, while the lesson engine continues to receive a topic.
+ */
+export function selectAdaptiveConceptPlan(profile, requestedTopicId = null) {
+  const path = getCurriculumPath(profile.languageId)
+  const desiredTopicId = requestedTopicId && getConceptForTopic(requestedTopicId)
+    ? requestedTopicId
+    : null
+
+  if (desiredTopicId) {
+    const missingPrerequisite = getFirstUnmasteredPrerequisite(desiredTopicId, profile)
+    if (missingPrerequisite) {
+      return { topicId: missingPrerequisite, reason: 'required-prerequisite', requestedTopicId: desiredTopicId }
+    }
+    return { topicId: desiredTopicId, reason: 'requested-eligible', requestedTopicId: desiredTopicId }
+  }
+
+  const requiredNew = path.find((objective) => (
+    !isConceptMastered(profile.languageId, objective.conceptId, profile)
+    && objective.prerequisiteConcepts.every((conceptId) => isConceptMastered(profile.languageId, conceptId, profile))
+  ))
+  if (requiredNew) {
+    const existingState = profile.concepts?.[requiredNew.conceptId]
+    return {
+      topicId: requiredNew.topicId,
+      reason: existingState?.attempts > 0 ? 'weak-concept' : 'required-new-concept',
+    }
+  }
+
+  const weakConcept = getWeakConcepts(profile.languageId, profile)[0]
+  if (weakConcept) {
+    const topicId = weakConcept.id.replace(/^concept-/, '')
+    if (getConceptForTopic(topicId)) return { topicId, reason: 'weak-concept' }
+  }
+
+  return { topicId: path[0]?.topicId || 'greetings', reason: 'mixed-retrieval' }
+}
+
+function selectAdaptiveTopic(profile, weakAreas, requestedTopicId = null) {
+  const conceptPlan = selectAdaptiveConceptPlan(profile, requestedTopicId)
+  const conceptTopic = TOPIC_CATEGORIES.find((topic) => topic.id === conceptPlan.topicId)
+  if (conceptTopic) return conceptTopic
 
   // 1. Weak topic with accuracy < 75%
   if (weakAreas.topics.length > 0) {
@@ -150,6 +206,66 @@ function selectAdaptiveTopic(profile, weakAreas, requestedTopicId = null) {
   }
 
   return TOPIC_CATEGORIES[0]
+}
+
+function getExerciseLearningSkill(exercise) {
+  if (exercise.type === 'speaking') return 'speaking'
+  if (exercise.type === 'listening') return 'listening'
+  if (exercise.type === 'reading') return 'reading'
+  if (exercise.type === 'sentence-order' || exercise.type === 'fill-blank') return 'grammar'
+  if (exercise.type === 'translation') return 'writing'
+  return 'vocabulary'
+}
+
+function getExerciseModality(exercise) {
+  if (exercise.type === 'speaking') return 'spoken-response'
+  if (exercise.type === 'listening') return 'audio-response'
+  if (exercise.type === 'reading') return 'script-reading'
+  if (exercise.type === 'matching' || exercise.type === 'picture-choice') return 'visual-selection'
+  if (exercise.type === 'translation' || exercise.type === 'sentence-order' || exercise.type === 'fill-blank') return 'written-production'
+  return 'text-selection'
+}
+
+function getExpectedResponseTime(exercise) {
+  if (exercise.type === 'speaking' || exercise.type === 'reading') return 18000
+  if (exercise.type === 'sentence-order' || exercise.type === 'translation') return 14000
+  if (exercise.type === 'matching') return 16000
+  if (exercise.type === 'listening') return 12000
+  return 9000
+}
+
+function decorateConceptExercise(exercise, { topicId, langId }) {
+  const concept = getConceptForTopic(topicId)
+  const reviewConcept = exercise.reviewTopicId ? getConceptForTopic(exercise.reviewTopicId) : null
+  const assessedConcepts = Array.from(new Set([
+    ...(Array.isArray(exercise.conceptsAssessed) ? exercise.conceptsAssessed : []),
+    ...(exercise.isReview && reviewConcept
+      ? [reviewConcept.id]
+      : exercise.isMixedRetrieval
+        ? []
+        : [concept?.id].filter(Boolean)),
+  ]))
+  const answer = exercise.correctAnswer || exercise.targetWord || exercise.word
+  const variants = Array.from(new Set([
+    ...(Array.isArray(exercise.acceptableAnswerVariants) ? exercise.acceptableAnswerVariants : []),
+    ...(answer ? [String(answer), String(answer).trim()] : []),
+    ...(exercise.targetWord ? [exercise.targetWord] : []),
+    ...(exercise.pronunciation ? [exercise.pronunciation] : []),
+  ].filter(Boolean)))
+
+  return {
+    ...exercise,
+    learningObjectiveId: concept?.learningObjectiveId || `objective-${topicId}`,
+    conceptsTaught: (exercise.isReview || exercise.isMixedRetrieval) ? [] : [concept?.id].filter(Boolean),
+    conceptsAssessed: assessedConcepts,
+    prerequisiteConcepts: concept?.prerequisiteConcepts || [],
+    languageSkill: getExerciseLearningSkill(exercise),
+    expectedResponseTime: getExpectedResponseTime(exercise),
+    modality: getExerciseModality(exercise),
+    acceptableAnswerVariants: variants,
+    targetLanguageId: langId,
+    scriptPractice: getExerciseModality(exercise) === 'script-reading',
+  }
 }
 
 /**
@@ -203,7 +319,8 @@ export function generateAdaptiveLesson({
   const reviewCandidates = getReviewCandidates(langId, 3)
 
   // 2. Select topic intelligently
-  const topic = selectAdaptiveTopic(profile, weakAreas, topicId)
+  const conceptPlan = selectAdaptiveConceptPlan(profile, topicId)
+  const topic = selectAdaptiveTopic(profile, weakAreas, conceptPlan.topicId)
 
   // 3. Extract vocab for topic & global pool
   const seedLessons = getLessonsForLanguage(langId, preferredLang) || []
@@ -258,6 +375,7 @@ export function generateAdaptiveLesson({
         : createWordToMeaningMCQ(vocabMatch, allSeedVocab, langId, preferredLang, targetLangName)),
       isReview: true,
       reviewReason: candidate.reason,
+      reviewTopicId: candidate.category || null,
       difficulty: 2,
       tier: 'medium',
     })
@@ -342,7 +460,32 @@ export function generateAdaptiveLesson({
     return chosen
   })
 
-  const finalExercises = [...easy, ...retainedMedium, ...integratedReviews, ...hard]
+  let finalExercises = [...easy, ...retainedMedium, ...integratedReviews, ...hard]
+
+  // Periodic mixed retrieval: when no urgent review occupies a medium slot,
+  // retrieve a previously mastered concept in a new exercise context. This
+  // prevents an otherwise linear path from becoming disconnected silos.
+  if (integratedReviews.length === 0 && profile.totalAttempts >= 6) {
+    const masteredConcept = Object.values(profile.concepts || {}).find((concept) => (
+      concept.isMastered && concept.id !== getConceptForTopic(topic.id)?.id
+    ))
+    const mixedTopicId = masteredConcept?.id?.replace(/^concept-/, '')
+    const mixedVocab = mixedTopicId
+      ? extractVocabForTopic(seedLessons, mixedTopicId, 2)[0]
+      : null
+    if (mixedVocab) {
+      const mixedExercise = withTier({
+        ...createWordToMeaningMCQ(mixedVocab, uniqueVocab, langId, preferredLang, targetLangName),
+        isMixedRetrieval: true,
+        mixedRetrievalTopicId: mixedTopicId,
+        conceptsAssessed: [masteredConcept.id],
+      }, 2, 'medium')
+      const occupied = new Set(finalExercises.filter((_, index) => index !== 9).map(questionSignature))
+      if (!occupied.has(questionSignature(mixedExercise))) finalExercises[9] = mixedExercise
+    }
+  }
+
+  finalExercises = finalExercises.map((exercise) => decorateConceptExercise(exercise, { topicId: topic.id, langId }))
   const questionSignatures = finalExercises.map(questionSignature)
   if (new Set(questionSignatures).size !== finalExercises.length) {
     throw new Error('Adaptive lesson generation produced duplicate questions')
@@ -359,6 +502,8 @@ return {
     topicId: topic.id,
     topic: topic.id,
     topicIcon: topic.icon,
+    learningObjectiveId: getConceptForTopic(topic.id)?.learningObjectiveId || `objective-${topic.id}`,
+    conceptSelectionReason: conceptPlan.reason,
     description: rationale,
     rationale,
     langId,

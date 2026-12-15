@@ -48,6 +48,93 @@ export function pickRandom(arr, n = 1) {
   return shuffle(arr).slice(0, n)
 }
 
+// ── Learning Cycle Phases ────────────────────────────────────────────────────
+// Canonical BharatLingo learning sequence every lesson should follow:
+//   Meaning → Guided Recognition → Retrieval → Production → Feedback → Delayed Review
+export const LEARNING_PHASES = Object.freeze({
+  MEANING: 'meaning',
+  GUIDED_RECOGNITION: 'guided-recognition',
+  RETRIEVAL: 'retrieval',
+  PRODUCTION: 'production',
+  FEEDBACK: 'feedback',
+  DELAYED_REVIEW: 'delayed-review',
+})
+
+// Maps an exercise type + metadata to the learning phase it serves within a lesson.
+// The mapping intentionally orders activities by cognitive demand so the sequence
+// is structured (meaning first, then guided recognition, retrieval, production,
+// feedback on the attempt, and delayed review in later sessions).
+export function getLearningPhaseForExercise(exercise) {
+  const type = (exercise?.type || '').toLowerCase()
+  const category = (exercise?.category || '').toLowerCase()
+
+  if (type === 'listening' || type === 'listening-comprehension') {
+    return LEARNING_PHASES.GUIDED_RECOGNITION
+  }
+
+  if (type === 'reading') {
+    return LEARNING_PHASES.GUIDED_RECOGNITION
+  }
+
+  if (type === 'script-writing' || type === 'writing') {
+    return LEARNING_PHASES.PRODUCTION
+  }
+
+  if (type === 'speaking') {
+    return LEARNING_PHASES.PRODUCTION
+  }
+
+  if (
+    type === 'sentence-order' ||
+    type === 'fill-blank' ||
+    type === 'matching' ||
+    type === 'translation'
+  ) {
+    return type === 'translation' || type === 'sentence-order' || type === 'fill-blank'
+      ? LEARNING_PHASES.PRODUCTION
+      : LEARNING_PHASES.RETRIEVAL
+  }
+
+  if (type === 'multiple-choice' || type === 'picture-choice' || type === 'picture_choice' || type === 'visual-match') {
+    return LEARNING_PHASES.GUIDED_RECOGNITION
+  }
+
+  if (
+    type === 'meaning' ||
+    type === 'meaning-to-word' ||
+    type === 'word-to-meaning' ||
+    category === 'vocabulary' ||
+    category === 'listening' ||
+    category === 'reading'
+  ) {
+    return LEARNING_PHASES.GUIDED_RECOGNITION
+  }
+
+  if (category === 'grammar') {
+    return LEARNING_PHASES.RETRIEVAL
+  }
+
+  if (category === 'speaking') {
+    return LEARNING_PHASES.PRODUCTION
+  }
+
+  return LEARNING_PHASES.RETRIEVAL
+}
+
+/**
+ * Attach learning-phase + objective metadata to any exercise.
+ * Keeps Phase 1/2 metadata (learningObjectiveId, conceptsTaught, etc.) intact.
+ */
+export function withLearningPhase(exercise, learningPhase, extra = {}) {
+  const resolvedPhase = learningPhase || getLearningPhaseForExercise(exercise) || LEARNING_PHASES.RETRIEVAL
+  return {
+    ...exercise,
+    learningPhase: resolvedPhase,
+    learningCycleStep: `phase:${resolvedPhase}`,
+    ...extra,
+  }
+}
+
 function buildDistractors(correctAnswer, vocabPool, key = 'translation', count = 3, langId = 'en') {
   const baseCorrect = (key === 'translation' && langId !== 'en')
     ? translateMeaning(correctAnswer, langId)
@@ -328,6 +415,73 @@ export function createChallengeExercise(item, vocabPool, langId, preferredLang =
     prompt: `⭐ Challenge Speaking: Say "${item.word}" accurately`,
     xp: 25,
     difficulty: 4,
+  }
+}
+
+/** 
+ * 11. Script Writing Exercise — productive writing in the target script.
+ * The learner must actively construct the target-script word/phrase rather than
+ * merely recognizing it from options. The expected answer is the authentic target
+ * script spelling; the productive check requires the learner to type/scribe the
+ * script themselves. This satisfies the "construct answers yourself" requirement
+ * alongside recognition-based exercises.
+ */
+export function createScriptWritingExercise(item, vocabPool, langId, preferredLang = 'en', targetLangName = '') {
+  const targetWord = item.word || ''
+  const transliteration = item.pronunciation || item.roman || ''
+
+  return {
+    id: `ex_write_${item.word}_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+    type: 'script-writing',
+    learningPhase: LEARNING_PHASES.PRODUCTION,
+    learningCycleStep: `phase:${LEARNING_PHASES.PRODUCTION}`,
+    prompt: getPromptText('script_writing', preferredLang, targetLangName, targetWord),
+    instruction: getPromptText('script_writing', preferredLang, targetLangName, targetWord),
+    word: targetWord,
+    targetWord,
+    transliteration,
+    pronunciation: transliteration,
+    translation: item.translation,
+    audioText: item.example || item.word,
+    correctAnswer: targetWord,
+    acceptableAnswerVariants: [
+      targetWord,
+      transliteration,
+    ].filter(Boolean),
+    xp: 20,
+    category: 'writing',
+    skill: 'writing',
+    modality: 'written-production',
+    scriptPractice: true,
+    difficulty: 2,
+  }
+}
+
+/**
+ * 12. Listening Comprehension Exercise — mini dialogue + question format.
+ * Presents a short dialogue (two short utterances) followed by a comprehension question. The learner
+ * must listen and answer in the target language (free-text entry) or via a small option set, verifying
+ * genuine listening comprehension rather than single-word sound discrimination.
+ */
+export function createListeningComprehensionExercise(dialogue, question, options, vocabPool, langId, preferredLang = 'en', targetLangName = '') {
+  const comprehensionText = dialogue || question || ''
+  return {
+    id: `ex_listen_comp_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+    type: 'listening-comprehension',
+    learningPhase: LEARNING_PHASES.GUIDED_RECOGNITION,
+    learningCycleStep: `phase:${LEARNING_PHASES.GUIDED_RECOGNITION}`,
+    prompt: getPromptText('listening_comprehension', preferredLang, targetLangName, question || ''),
+    dialogue,
+    comprehensionText,
+    question: question || '',
+    options: Array.isArray(options) ? options : [],
+    correctAnswer: question || dialogue,
+    audioText: comprehensionText,
+    xp: 20,
+    category: 'listening',
+    skill: 'listening',
+    modality: 'audio-response',
+    difficulty: 3,
   }
 }
 

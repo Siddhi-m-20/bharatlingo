@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { Volume2, CheckCircle2, XCircle, Sparkles } from 'lucide-react'
 import { AudioService } from '../../services/audio/AudioService'
+import { useTheme } from '../../services/themeContext'
 
 export default function PictureChoiceExercise({
   exercise,
@@ -11,6 +12,7 @@ export default function PictureChoiceExercise({
   showResult = false,
   selectedAnswer = '',
 }) {
+  const { t } = useTheme()
   const [selectedOption, setSelectedOption] = useState(selectedAnswer || '')
 
   useEffect(() => {
@@ -105,7 +107,7 @@ export default function PictureChoiceExercise({
           const translation = opt.meaning || opt.translation || ''
           const roman = opt.roman || opt.transliteration || ''
 
-          let borderStyle = 'border-[#E8E6E0] dark:border-slate-800 bg-white dark:bg-slate-900'
+          let borderStyle = 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800'
           if (showResult) {
             if (isCorrect) {
               borderStyle = 'border-emerald-500 dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-950/70 ring-2 ring-emerald-500 text-emerald-950 dark:text-emerald-100'

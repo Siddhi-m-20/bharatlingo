@@ -1,5 +1,8 @@
 import { supabase, isSupabaseConfigured } from './supabase.js'
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const isValidUuid = (id) => typeof id === 'string' && UUID_RE.test(id)
+
 const persistenceQueues = new Map()
 
 function enqueuePersistence(userId, operation) {
@@ -29,8 +32,8 @@ export async function recordLessonCompletion({
 }) {
   if (!userId) return null
 
-  // If Supabase is active
-  if (isSupabaseConfigured() && supabase) {
+  // If Supabase is active and userId is a valid Supabase UUID
+  if (isSupabaseConfigured() && supabase && isValidUuid(userId)) {
     try {
       // 1. Insert lesson attempt
       await supabase.from('lesson_attempts').insert([
@@ -85,7 +88,7 @@ export async function recordLessonCompletion({
 }
 
 export async function persistLearnerStats(userId, learnerStats) {
-  if (!userId || !isSupabaseConfigured() || !supabase) return
+  if (!isValidUuid(userId) || !isSupabaseConfigured() || !supabase) return
   await enqueuePersistence(userId, async () => {
     try {
       const { data: profile, error: fetchError } = await supabase
@@ -119,7 +122,7 @@ export async function recordLearningActivity({
   languageId = null,
   sessionType = 'lesson',
 }) {
-  if (!userId || !isSupabaseConfigured() || !supabase) return
+  if (!isValidUuid(userId) || !isSupabaseConfigured() || !supabase) return
   await enqueuePersistence(userId, async () => {
     try {
       const { data: existing, error: fetchError } = await supabase
@@ -152,7 +155,7 @@ export async function recordLearningActivity({
 
 // 2. Record Streak updates in streaks table
 export async function syncStreakToDatabase(userId, streakCount, lastDate) {
-  if (!userId || !isSupabaseConfigured() || !supabase) return
+  if (!isValidUuid(userId) || !isSupabaseConfigured() || !supabase) return
 
   try {
     const { data: current } = await supabase
@@ -176,7 +179,7 @@ export async function syncStreakToDatabase(userId, streakCount, lastDate) {
 }
 
 export async function fetchLearningAnalytics(userId, languageId) {
-  if (!userId || !isSupabaseConfigured() || !supabase) {
+  if (!isValidUuid(userId) || !isSupabaseConfigured() || !supabase) {
     return { activity: [], lessonAttempts: [], longestStreak: 0 }
   }
 
@@ -221,7 +224,7 @@ export async function fetchLearningAnalytics(userId, languageId) {
 
 // 3. Record Achievement Unlock
 export async function recordAchievementUnlock(userId, achievementId) {
-  if (!userId || !isSupabaseConfigured() || !supabase) return
+  if (!isValidUuid(userId) || !isSupabaseConfigured() || !supabase) return
 
   try {
     await supabase.from('user_achievements').upsert(
@@ -330,7 +333,7 @@ export async function syncSpacedRepetitionItem(userId, item) {
     return { success: false, error: 'Invalid SM-2 item data' }
   }
 
-  if (!isSupabaseConfigured() || !supabase) {
+  if (!isSupabaseConfigured() || !supabase || !isValidUuid(userId)) {
     return { success: false, error: 'Supabase is not configured' }
   }
 
@@ -375,7 +378,7 @@ export async function syncSpacedRepetitionBatch(userId, items) {
     return { success: false, error: 'No valid SM-2 items to sync' }
   }
 
-  if (!isSupabaseConfigured() || !supabase) {
+  if (!isSupabaseConfigured() || !supabase || !isValidUuid(userId)) {
     return { success: false, error: 'Supabase is not configured' }
   }
 
@@ -406,7 +409,7 @@ export async function fetchUserSpacedRepetition(userId) {
     return { success: false, itemsByLanguage: {}, error: 'User ID is required' }
   }
 
-  if (!isSupabaseConfigured() || !supabase) {
+  if (!isSupabaseConfigured() || !supabase || !isValidUuid(userId)) {
     return { success: false, itemsByLanguage: {}, error: 'Supabase is not configured' }
   }
 

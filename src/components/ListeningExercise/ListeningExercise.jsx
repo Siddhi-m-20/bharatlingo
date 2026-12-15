@@ -52,11 +52,11 @@ export default function ListeningExercise({
   )
 
   const levelInfo = {
-    1: { name: t('level_1_single_word') || 'Level 1: Single Word', color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' },
-    2: { name: t('level_2_short_phrase') || 'Level 2: Short Phrase', color: 'bg-blue-500/10 text-blue-600 border-blue-500/20' },
-    3: { name: t('level_3_full_sentence') || 'Level 3: Full Sentence', color: 'bg-purple-500/10 text-purple-600 border-purple-500/20' },
-    4: { name: t('level_4_mini_dialogue') || 'Level 4: Mini Dialogue', color: 'bg-amber-500/10 text-amber-600 border-amber-500/20' },
-  }[inferredLevel] || { name: t('listening_practice') || 'Listening Practice', color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' }
+    1: { name: t('level_1_single_word') || 'Level 1: Single Word', color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' },
+    2: { name: t('level_2_short_phrase') || 'Level 2: Short Phrase', color: 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/30' },
+    3: { name: t('level_3_full_sentence') || 'Level 3: Full Sentence', color: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/30' },
+    4: { name: t('level_4_mini_dialogue') || 'Level 4: Mini Dialogue', color: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30' },
+  }[inferredLevel] || { name: t('listening_practice') || 'Listening Practice', color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30' }
 
   // Show "tap to listen" hint after 1.5s if user hasn't played yet
   useEffect(() => {
@@ -221,7 +221,7 @@ export default function ListeningExercise({
           const isSelected = selectedAnswer === option
           const isCorrect = option === correctAnswer
 
-          let cardStyle = 'border-[#E8E6E0] dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#0B8F62]/60 text-[#25231F] dark:text-white'
+          let cardStyle = 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/60 dark:hover:border-emerald-400/70 text-[#25231F] dark:text-white'
 
           if (isSelected) {
             if (showResult) {

@@ -1,5 +1,5 @@
 // BharatLingo Service Worker — Production App Shell & Push Notifications
-const CACHE_NAME = 'bharatlingo-shell-v4'
+const CACHE_NAME = 'bharatlingo-shell-v5'
 
 const PRECACHE_ASSETS = [
   '/',
@@ -45,10 +45,16 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
 
-  // Bypass non-GET, API calls, and Supabase database requests from cache
+  // Bypass non-GET, cross-origin, Vite dev/HMR modules, localhost dev servers, API calls, and Supabase requests
   if (
     event.request.method !== 'GET' ||
+    url.origin !== self.location.origin ||
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
     url.pathname.startsWith('/api') ||
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/') ||
     url.hostname.includes('supabase.co') ||
     url.protocol.startsWith('chrome-extension')
   ) {

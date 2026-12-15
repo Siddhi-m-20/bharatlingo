@@ -6,6 +6,7 @@ import { useProgress } from '../../services/progress'
 import { fetchLessonById, fetchNextAdaptiveLesson } from '../../services/dynamicLessonService'
 import { getLanguageById } from '../../data/languages'
 import { recordExerciseAttempt } from '../../services/learnerModel'
+import { submitExerciseAnswer } from '../../services/exerciseSubmission'
 import { persistLearnerStats } from '../../services/dbService'
 import QuestionCard from '../../components/QuestionCard'
 import Button from '../../components/Button'
@@ -50,6 +51,7 @@ export default function Lesson() {
   const [showResult, setShowResult] = useState(false)
   const [selectedAnswer, setSelectedAnswer] = useState('')
   const [hintVisible, setHintVisible] = useState(false)
+  const [currentExplanation, setCurrentExplanation] = useState(null)
   const [lessonComplete, setLessonComplete] = useState(false)
   const [perfectLesson, setPerfectLesson] = useState(true)
   const [streakResult, setStreakResult] = useState({ increased: false, newStreak: 1 })
@@ -89,15 +91,16 @@ export default function Lesson() {
         return
       }
 
-      if (cancelled) return
+if (cancelled) return
 
       // Ensure all exercises, prompts, options, and word meanings are 100% localized to preferred language
       const localizedLesson = localizeLesson(loadedLesson, user.learningLanguage, preferredLang)
       setLesson(localizedLesson || loadedLesson)
       setCurrentExercise(0)
       setAnswers([])
-      setShowResult(false)
       setSelectedAnswer('')
+      setCurrentExplanation(null)
+      setShowResult(false)
       setHintVisible(false)
       setLessonComplete(false)
       setPerfectLesson(true)
@@ -128,28 +131,41 @@ export default function Lesson() {
     setSelectedAnswer(answer)
     const currentExerciseData = lesson.exercises[currentExercise]
     
-    // Check answer correctness
+    // Grade through the submission pipeline (validation -> explanation -> mistake -> mastery)
     let isCorrect = false
+    let explanation = null
+    let submissionHandled = false
+    let reward = null
+
     if (skipped) {
       isCorrect = false
     } else if (currentExerciseData.type === 'matching' || answer === 'matched_all') {
       isCorrect = true
-    } else if (currentExerciseData.type === 'speaking') {
-      isCorrect = answer === currentExerciseData.correctAnswer || answer === currentExerciseData.targetWord
     } else {
-      const isTarget = currentExerciseData.type === 'fill-blank' || (currentExerciseData.word && currentExerciseData.correctAnswer === currentExerciseData.word)
-      const optLang = isTarget ? user.learningLanguage : (user?.preferredLanguage || 'en')
-      const cleanAns = digitToLanguageWord(currentExerciseData.correctAnswer, optLang)
-      const translatedAns = (!isTarget && optLang !== 'en') ? translateMeaning(cleanAns, optLang) : cleanAns
-      isCorrect =
-        String(answer).trim().toLowerCase() === String(currentExerciseData.correctAnswer).trim().toLowerCase() ||
-        String(answer).trim().toLowerCase() === String(cleanAns).trim().toLowerCase() ||
-        String(answer).trim().toLowerCase() === String(translatedAns).trim().toLowerCase()
+      // Generate a stable eventId for this attempt; used for idempotent reward processing
+      const eventId = `${lessonId}:${currentExercise}:${answers.length}`
+    const submission = submitExerciseAnswer({
+      languageId: user?.learningLanguage || 'hi',
+      exercise: currentExerciseData,
+      input: answer,
+      interfaceLang: user?.preferredLanguage || 'en',
+      eventId,
+    })
+    if (submission.ok) {
+      isCorrect = submission.isCorrect
+      explanation = submission.explanation
+      submissionHandled = true
+      reward = submission.reward
+    }
     }
 
-    // Record attempt in authoritative Learner Model
-    const learnerStats = recordExerciseAttempt(user.learningLanguage, currentExerciseData, isCorrect, { timeSpentMs })
-    if (user?.id && learnerStats) persistLearnerStats(user.id, learnerStats)
+    if (!submissionHandled) {
+      // Fallback recording for skipped/matching/unvalidated types
+      const learnerStats = recordExerciseAttempt(user.learningLanguage, currentExerciseData, isCorrect, { timeSpentMs })
+      if (user?.id && learnerStats) persistLearnerStats(user.id, learnerStats)
+    }
+
+    setCurrentExplanation(explanation)
 
     if (!isCorrect) {
       if (!skipped) audioFX.playWrong()
@@ -158,7 +174,7 @@ export default function Lesson() {
       audioFX.playCorrect()
     }
 
-    const xpEarned = isCorrect ? (currentExerciseData.xp || 10) : 0
+    const xpEarned = isCorrect ? (reward?.xp ?? (currentExerciseData.xp || 10)) : 0
     setAnswers((prev) => [...prev, { exercise: currentExercise, answer, isCorrect, skipped, xp: xpEarned }])
     setShowResult(true)
 
@@ -175,6 +191,7 @@ export default function Lesson() {
       setShowResult(false)
       setSelectedAnswer('')
       setHintVisible(false)
+      setCurrentExplanation(null)
       exerciseStartTimeRef.current = Date.now()
     } else {
       // handleAnswer has already recorded the current response in `answers`.
@@ -421,7 +438,7 @@ export default function Lesson() {
                           ? showResult
                             ? 'border-[#D84B42] bg-rose-100 text-rose-950 dark:bg-rose-950/70 dark:text-rose-100 dark:border-rose-400 font-bold'
                             : 'border-[#0B8F62] bg-emerald-50 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 font-bold ring-2 ring-emerald-500/40 shadow-sm'
-                        : 'border-[#E8E6E0] dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#0B8F62]/50 text-[#25231F] dark:text-slate-100'
+                        : 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/50 dark:hover:border-emerald-400/70 text-[#25231F] dark:text-slate-100'
                       }
                       ${showResult ? 'cursor-not-allowed' : 'cursor-pointer'}
                     `}
@@ -462,7 +479,7 @@ export default function Lesson() {
               type="text"
               value={selectedAnswer}
               onChange={(e) => setSelectedAnswer(e.target.value)}
-              className="w-full px-4 py-3 border-2 border-[#E8E6E0] dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B8F62] focus:border-[#0B8F62] dark:bg-slate-900 dark:text-white"
+              className="w-full px-4 py-3 border-2 border-[#E8E6E0] dark:border-slate-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B8F62] focus:border-[#0B8F62] bg-white dark:bg-slate-800 text-[#25231F] dark:text-white placeholder:text-[#77736B] dark:placeholder:text-slate-400"
               placeholder={t('type_answer_placeholder') || 'Type your answer...'}
               disabled={showResult}
             />
@@ -591,7 +608,7 @@ export default function Lesson() {
                           ? showResult
                             ? 'border-[#D84B42] bg-rose-100 text-rose-950 dark:bg-rose-950/70 dark:text-rose-100 dark:border-rose-400 font-bold'
                             : 'border-[#0B8F62] bg-emerald-50 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 font-bold ring-2 ring-emerald-500/40 shadow-sm'
-                        : 'border-[#E8E6E0] dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#0B8F62]/50 text-[#25231F] dark:text-slate-100'
+                        : 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/50 dark:hover:border-emerald-400/70 text-[#25231F] dark:text-slate-100'
                       }
                       ${showResult ? 'cursor-not-allowed' : 'cursor-pointer'}
                     `}
@@ -610,7 +627,7 @@ export default function Lesson() {
                   type="text"
                   value={selectedAnswer}
                   onChange={(e) => setSelectedAnswer(e.target.value)}
-                  className="w-full px-4 py-3 border-2 border-[#E8E6E0] dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B8F62] dark:bg-slate-900 dark:text-white"
+                  className="w-full px-4 py-3 border-2 border-[#E8E6E0] dark:border-slate-600 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0B8F62] bg-white dark:bg-slate-800 text-[#25231F] dark:text-white placeholder:text-[#77736B] dark:placeholder:text-slate-400"
                   placeholder={t('type_answer_placeholder') || 'Type your answer...'}
                   disabled={showResult}
                 />
@@ -682,6 +699,18 @@ export default function Lesson() {
             +{exercise.xp || 10} XP
           </motion.div>
         )}
+
+        {currentExplanation?.text && (
+          <p className="text-sm text-gray-700 dark:text-gray-300 mt-2">
+            <strong>{t('explanation') || 'Explanation:'} </strong>{currentExplanation.text}
+          </p>
+        )}
+
+        {currentExplanation?.fallback && (
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {t('interface_fallback') || '(shown in interface language)'}
+          </p>
+        )}
       </div>
     )
   }
@@ -722,7 +751,7 @@ export default function Lesson() {
   }
 
   return (
-    <div className={`min-h-screen ${isLegendary ? 'bg-amber-950/20 dark:bg-amber-950/40' : 'bg-[#F7F5EF] dark:bg-slate-950'} flex flex-col justify-between p-4 md:p-8`}>
+    <div className={`min-h-screen ${isLegendary ? 'bg-amber-950/20 dark:bg-amber-950/40' : 'bg-[#F7F5EF] dark:bg-slate-950'} flex flex-col justify-between p-4 md:p-6`}>
       {/* Top Navigation */}
       <div className="w-full max-w-2xl mx-auto space-y-2">
         {isLegendary && (
@@ -738,7 +767,7 @@ export default function Lesson() {
         <div className="flex items-center justify-between mb-2">
           <button
             onClick={() => navigate('/dashboard')}
-            className="text-sm font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white transition-colors"
+            className="text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
           >
             {t('exit') || '✕ Exit'}
           </button>

@@ -7,6 +7,7 @@ import {
   auditContentHealth,
 } from '../../services/adminService'
 import { languages } from '../../data/languages'
+import LanguageFlag from '../../components/LanguageFlag/LanguageFlag'
 import {
   Users,
   UserCheck,
@@ -440,8 +441,8 @@ export default function AdminDashboard() {
                                 </td>
                                 <td className="px-4 py-3">
                                   {targetLang ? (
-                                    <span className="inline-flex items-center gap-1">
-                                      <span>{targetLang.flag}</span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                      <LanguageFlag languageId={targetLang.id} size={16} />
                                       <span className="font-medium text-gray-200">{targetLang.name}</span>
                                     </span>
                                   ) : (
@@ -685,7 +686,7 @@ export default function AdminDashboard() {
                           <tr key={item.languageId} className="hover:bg-[#1A2638] transition-colors">
                             <td className="px-4 py-3">
                               <span className="inline-flex items-center gap-2 font-semibold text-white">
-                                <span className="text-base">{item.flag}</span>
+                                <LanguageFlag languageId={item.languageId} size={18} />
                                 <span>{item.name} ({item.nativeName})</span>
                               </span>
                             </td>

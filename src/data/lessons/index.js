@@ -16,6 +16,7 @@ import {
   sanitizeLanguageOptions,
 } from '../translations.js'
 import { getLanguageById } from '../languages.js'
+import { getConceptForTopic } from '../curriculum.js'
 
 export const rawLessonsByLanguage = {
   hi: [...hindiLessons, ...createComprehensiveFoundationLessons('hi', 'Hindi')],
@@ -26,6 +27,56 @@ export const rawLessonsByLanguage = {
   pa: [...punjabiLessons, ...createComprehensiveFoundationLessons('pa', 'Punjabi')],
   gu: [...gujaratiLessons, ...createComprehensiveFoundationLessons('gu', 'Gujarati')],
   en: [...englishLessons, ...createComprehensiveFoundationLessons('en', 'English')],
+}
+
+function inferLessonTopicId(lesson) {
+  const id = String(lesson?.id || '').toLowerCase()
+  if (id.includes('greeting')) return 'greetings'
+  if (id.includes('number')) return 'numbers'
+  if (id.includes('shopping') || id.includes('market')) return 'market'
+  if (id.includes('festival') || id.includes('mastery')) return 'culture'
+  if (id.includes('food')) return 'food'
+  if (id.includes('family')) return 'family'
+  if (id.includes('travel')) return 'travel'
+  return 'everyday'
+}
+
+function enrichExerciseWithConceptMetadata(exercise, lesson, languageId, index) {
+  const topicId = inferLessonTopicId(lesson)
+  const concept = getConceptForTopic(topicId)
+  const type = exercise.type || 'multiple-choice'
+  const languageSkill = type === 'speaking' ? 'speaking'
+    : type === 'listening' ? 'listening'
+      : type === 'reading' ? 'reading'
+        : ['sentence-order', 'fill-blank'].includes(type) ? 'grammar'
+          : type === 'translation' ? 'writing'
+            : 'vocabulary'
+  const modality = type === 'speaking' ? 'spoken-response'
+    : type === 'listening' ? 'audio-response'
+      : type === 'reading' ? 'script-reading'
+        : ['translation', 'sentence-order', 'fill-blank'].includes(type) ? 'written-production'
+          : type === 'matching' ? 'visual-selection'
+            : 'text-selection'
+  const answer = exercise.correctAnswer || exercise.targetWord || exercise.word
+
+  return {
+    ...exercise,
+    learningObjectiveId: exercise.learningObjectiveId || concept?.learningObjectiveId || `objective-${topicId}`,
+    conceptsTaught: exercise.conceptsTaught || [concept?.id].filter(Boolean),
+    conceptsAssessed: exercise.conceptsAssessed || [concept?.id].filter(Boolean),
+    prerequisiteConcepts: exercise.prerequisiteConcepts || concept?.prerequisiteConcepts || [],
+    languageSkill: exercise.languageSkill || languageSkill,
+    difficulty: exercise.difficulty || Math.min(3, Math.floor(index / 2) + 1),
+    expectedResponseTime: exercise.expectedResponseTime || (type === 'speaking' || type === 'reading' ? 18000 : 11000),
+    modality: exercise.modality || modality,
+    acceptableAnswerVariants: exercise.acceptableAnswerVariants || Array.from(new Set([
+      ...(answer ? [String(answer), String(answer).trim()] : []),
+      ...(exercise.targetWord ? [exercise.targetWord] : []),
+      ...(exercise.pronunciation ? [exercise.pronunciation] : []),
+    ].filter(Boolean))),
+    targetLanguageId: exercise.targetLanguageId || languageId,
+    scriptPractice: exercise.scriptPractice ?? modality === 'script-reading',
+  }
 }
 
 // Build cross-lingual index from rawLessonsByLanguage
@@ -113,14 +164,14 @@ export function localizeLesson(lesson, targetLangId, preferredLangId = 'en') {
     // Add speaking exercise dynamically if not present
     if (idx === 1 && !lesson.exercises.some((e) => e.type === 'speaking')) {
       const vocabWord = localizedVocabulary[0] || { word: 'नमस्ते', pronunciation: 'namaste' }
-      localized.speakingBonus = {
+      localized.speakingBonus = enrichExerciseWithConceptMetadata({
         type: 'speaking',
         prompt: getPromptText('speaking', preferredLangId, targetLangName, vocabWord.word),
         targetWord: vocabWord.word,
         pronunciation: vocabWord.pronunciation,
         correctAnswer: vocabWord.word,
         xp: 15,
-      }
+      }, lesson, targetLangId, idx)
     }
 
     if (ex.type === 'multiple-choice' || ex.type === 'picture_choice' || ex.type === 'picture-choice' || ex.type === 'visual_match') {
@@ -219,21 +270,21 @@ export function localizeLesson(lesson, targetLangId, preferredLangId = 'en') {
       localized.prompt = getPromptText('reading', preferredLangId, targetLangName)
     }
 
-    return localized
+    return enrichExerciseWithConceptMetadata(localized, lesson, targetLangId, idx)
   })
 
   // Ensure at least one speaking exercise is available in every lesson for rich AI audio interaction
   const hasSpeaking = localizedExercises.some((e) => e.type === 'speaking')
   if (!hasSpeaking && localizedVocabulary.length > 0) {
     const firstVocab = localizedVocabulary[0]
-    localizedExercises.push({
+    localizedExercises.push(enrichExerciseWithConceptMetadata({
       type: 'speaking',
       prompt: getPromptText('speaking', preferredLangId, targetLangName, firstVocab.word),
       targetWord: firstVocab.word,
       pronunciation: firstVocab.pronunciation,
       correctAnswer: firstVocab.word,
       xp: 15,
-    })
+    }, lesson, targetLangId, localizedExercises.length))
   }
 
   return {

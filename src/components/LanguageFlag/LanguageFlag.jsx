@@ -1,16 +1,21 @@
+import { useId } from 'react'
+
 export default function LanguageFlag({ languageId = 'hi', size = 20, className = '' }) {
+  const clipId = useId()
+
   if (languageId === 'en') {
     return (
       <svg
         width={size}
         height={size}
         viewBox="0 0 36 36"
+        aria-hidden="true"
         className={`inline-block rounded-full shadow-sm shrink-0 ${className}`}
       >
-        <clipPath id="uk-clip">
+        <clipPath id={clipId}>
           <circle cx="18" cy="18" r="18" />
         </clipPath>
-        <g clipPath="url(#uk-clip)">
+        <g clipPath={`url(#${clipId})`}>
           <path fill="#00247D" d="M0 0h36v36H0z" />
           <path stroke="#FFF" strokeWidth="6" d="M0 0l36 36M36 0L0 36" />
           <path stroke="#CF142B" strokeWidth="3" d="M0 0l36 36M36 0L0 36" />
@@ -27,12 +32,13 @@ export default function LanguageFlag({ languageId = 'hi', size = 20, className =
       width={size}
       height={size}
       viewBox="0 0 36 36"
+      aria-hidden="true"
       className={`inline-block rounded-full shadow-sm shrink-0 ${className}`}
     >
-      <clipPath id="in-clip">
+      <clipPath id={clipId}>
         <circle cx="18" cy="18" r="18" />
       </clipPath>
-      <g clipPath="url(#in-clip)">
+      <g clipPath={`url(#${clipId})`}>
         {/* Saffron Band */}
         <path fill="#FF9933" d="M0 0h36v12H0z" />
         {/* White Band */}

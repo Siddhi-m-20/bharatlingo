@@ -22,6 +22,7 @@ import { fetchNextAdaptiveLesson, getLessonLibrary } from '../../services/dynami
 import { fetchLearningAnalytics } from '../../services/dbService'
 import { getLanguageById } from '../../data/languages'
 import { translateMeaning } from '../../data/lessons/index'
+import { getCurrentCurriculumObjective, getCurriculumObjectiveByTopic } from '../../data/curriculum'
 import {
   getSkillProficiencies,
   getWeakAreas,
@@ -407,6 +408,18 @@ export default function Dashboard() {
     return new Set(completedLessonsList)
   }, [completedLessonsList])
 
+  const curriculumState = useMemo(() => (
+    getCurrentCurriculumObjective(learningLang.id, completedLessonsList)
+  ), [learningLang.id, completedLessonsList])
+  const activeCurriculumObjective = curriculumState.current
+  const activeObjectiveTopic = activeCurriculumObjective
+    ? TOPIC_CATEGORIES.find((topic) => topic.id === activeCurriculumObjective.topicId)
+    : null
+  const nextObjectiveTopic = curriculumState.next
+    ? TOPIC_CATEGORIES.find((topic) => topic.id === curriculumState.next.topicId)
+    : null
+  const recommendedCurriculumObjective = getCurriculumObjectiveByTopic(nextLesson?.topicId)
+
   // Dynamic exercise count & duration
   const exerciseCount = nextLesson?.exercises?.length || 10
   const estimatedMinutes = Math.max(3, Math.ceil(exerciseCount * 0.45))
@@ -603,6 +616,40 @@ export default function Dashboard() {
                   </div>
                 )}
               </div>
+
+              {activeCurriculumObjective && activeObjectiveTopic && (
+                <section className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-[#E8E6E0] dark:border-slate-800 p-5 space-y-3" aria-label={t('curriculum_current_objective')}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-black text-[#0B8F62] dark:text-[#34D399] uppercase tracking-wider">
+                        <Compass size={14} />
+                        <span>{t('curriculum_current_objective')}</span>
+                      </div>
+                      <h2 className="font-black text-base text-[#25231F] dark:text-white mt-1">
+                        {activeObjectiveTopic.icon} {t(`topic_${activeCurriculumObjective.topicId}`)}
+                      </h2>
+                    </div>
+                    <span className="shrink-0 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-[#0B8F62]/10 text-[#0B8F62] dark:text-[#34D399]">
+                      {curriculumState.completedCount + 1}/{curriculumState.totalCount} · {activeCurriculumObjective.level}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#77736B] dark:text-slate-400 leading-relaxed">
+                    <span className="font-black text-[#25231F] dark:text-slate-200">{t('curriculum_why_label')} </span>
+                    {t('curriculum_why_template').replace('{topic}', t(`topic_${activeCurriculumObjective.topicId}`))}
+                  </p>
+                  <p className="text-xs text-[#77736B] dark:text-slate-400 leading-relaxed">
+                    <span className="font-black text-[#25231F] dark:text-slate-200">{t('curriculum_unlocks_label')} </span>
+                    {nextObjectiveTopic
+                      ? t('curriculum_unlock_template').replace('{topic}', t(`topic_${nextObjectiveTopic.id}`))
+                      : t('curriculum_path_complete')}
+                  </p>
+                  {recommendedCurriculumObjective && recommendedCurriculumObjective.id !== activeCurriculumObjective.id && (
+                    <p className="text-[11px] text-[#0B8F62] dark:text-[#34D399] font-bold">
+                      {t('curriculum_adaptive_note')}
+                    </p>
+                  )}
+                </section>
+              )}
 
               {/* 1.5 Shared 14-Day Activity Chart */}
               <ActivityChart activity={analytics.activity} />

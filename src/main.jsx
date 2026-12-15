@@ -20,20 +20,34 @@ if (typeof window !== 'undefined') {
 
 // Register production Service Worker for PWA offline shell & Push notifications
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  const registerServiceWorker = () => {
-    navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
-      .then((reg) => {
-        // SW registered successfully
-      })
-      .catch((err) => {
-        console.warn('[SW] Registration failed:', err)
-      })
-  }
+  if (import.meta.env.PROD) {
+    const registerServiceWorker = () => {
+      navigator.serviceWorker
+        .register('/sw.js', { scope: '/' })
+        .then(() => {
+          // SW registered successfully
+        })
+        .catch((err) => {
+          console.warn('[SW] Registration failed:', err)
+        })
+    }
 
-  if (document.readyState === 'complete') {
-    registerServiceWorker()
+    if (document.readyState === 'complete') {
+      registerServiceWorker()
+    } else {
+      window.addEventListener('load', registerServiceWorker)
+    }
   } else {
-    window.addEventListener('load', registerServiceWorker)
+    // In development mode, unregister any previously installed SW and clear stale dev module caches
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
+      registrations.forEach((reg) => reg.unregister())
+    }).catch(() => {})
+    if ('caches' in window) {
+      caches.keys().then((names) => {
+        names.forEach((name) => {
+          if (name.startsWith('bharatlingo-shell')) caches.delete(name)
+        })
+      }).catch(() => {})
+    }
   }
 }
