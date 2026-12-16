@@ -24,12 +24,15 @@ export function checkIsAdmin(user) {
     return true
   }
 
-  // 2. Check designated environment variable owner if configured
+  // 2. Check designated environment variable owner if configured (Vite browser + Node tests)
   const normalizedEmail = user.email.trim().toLowerCase()
-  const envAdminEmail =
-    typeof process !== 'undefined' && process.env?.VITE_ADMIN_EMAIL
-      ? process.env.VITE_ADMIN_EMAIL.trim().toLowerCase()
-      : null
+  const rawEnvAdminEmail =
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_ADMIN_EMAIL) ||
+    (typeof process !== 'undefined' && process.env?.VITE_ADMIN_EMAIL) ||
+    ''
+  const envAdminEmail = typeof rawEnvAdminEmail === 'string' && rawEnvAdminEmail.trim()
+    ? rawEnvAdminEmail.trim().toLowerCase()
+    : null
 
   if (envAdminEmail && normalizedEmail === envAdminEmail) {
     return true
