@@ -159,6 +159,17 @@ export function localizeLesson(lesson, targetLangId, preferredLangId = 'en') {
 
   // Localize exercises
   const localizedExercises = (lesson.exercises || []).map((ex, idx) => {
+    // Script-first exercises are already authentically localized for all 8 languages
+    // and carry specialized phonetic/character options that must not be rewritten.
+    if (ex.isScriptExercise) {
+      return { ...ex }
+    }
+
+    // Advanced typed-translation exercises intentionally omit wordBank; keep them productive
+    if (ex.type === 'translation' && ex.isChallenge && !ex.wordBank) {
+      return { ...ex }
+    }
+
     const localized = { ...ex }
 
     // Add speaking exercise dynamically if not present

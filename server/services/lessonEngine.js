@@ -11,6 +11,11 @@
 import { getLessonsForLanguage } from '../../src/data/lessons/index.js'
 import { getAssessmentQuestions as getStaticAssessmentQuestions } from '../../src/data/questions/index.js'
 import { generateAssessmentSuite } from '../../src/services/exercisePool.js'
+import {
+  generateScriptFoundationLesson,
+  isScriptLanguage,
+  isScriptTopic,
+} from '../../src/data/scriptLessons.js'
 
 const PRODUCT_LANGUAGE_IDS = ['hi', 'en', 'mr', 'ta', 'te', 'bn', 'pa', 'gu']
 
@@ -289,18 +294,25 @@ export function generateLearningPlan({ languageId, ageRange, goal, level, assess
 
   const totalLessons = dailyGoal <= 5 ? 20 : dailyGoal <= 10 ? 30 : dailyGoal <= 15 ? 40 : 50
 
+  const baseFocus = focusAreas
+  const needsScriptFirst = isScriptLanguage(languageId) && (startingLevel === 'Beginner' || startingLevel === 'Elementary')
+  const finalFocusAreas = needsScriptFirst
+    ? ['Script & Letter Sounds', 'First Small Words', ...baseFocus]
+    : baseFocus
+
   return {
     startingLevel,
     goal: goal.charAt(0).toUpperCase() + goal.slice(1),
     dailyPractice: `${dailyGoal} min`,
-    focusAreas,
+    focusAreas: finalFocusAreas,
     agePersonalization: {
       tone: ageConfig.tone,
       complexity: ageConfig.complexity,
       lessonsPerDay: Math.max(1, Math.floor(dailyGoal / 10)),
     },
     totalLessons,
-    recommendedFirstLesson: 'Greetings & Introductions',
+    recommendedFirstLesson: needsScriptFirst ? 'Script: Vowels & Sounds' : 'Greetings & Introductions',
+    scriptFirstRecommended: needsScriptFirst,
     generatedAt: new Date().toISOString(),
   }
 }
@@ -323,6 +335,22 @@ export function getDynamicLesson({ languageId, goal, ageRange, level, lessonInde
 export function getAdaptiveLesson({ languageId = 'hi', goal = 'conversation', ageRange = 'adult', level = 'beginner', topicId = null, preferredLanguage = 'en' }) {
   if (!PRODUCT_LANGUAGE_IDS.includes(languageId)) {
     throw new Error(`Unsupported product language: ${languageId}`)
+  }
+
+  // Script-First Foundation for non-Latin Indic script languages
+  if (isScriptLanguage(languageId) && (isScriptTopic(topicId) || (!topicId && level === 'beginner'))) {
+    const resolvedTopic = isScriptTopic(topicId) ? topicId : 'script_vowels'
+    const scriptLesson = generateScriptFoundationLesson({
+      langId: languageId,
+      preferredLang: preferredLanguage,
+      topicId: resolvedTopic,
+    })
+    return {
+      ...scriptLesson,
+      goal,
+      level,
+      ageRange,
+    }
   }
 
   const sourceLessons = getLessonsForLanguage(languageId, preferredLanguage)

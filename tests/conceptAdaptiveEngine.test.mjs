@@ -9,12 +9,19 @@ globalThis.localStorage = {
 }
 
 const { CURRICULUM_OBJECTIVES } = await import('../src/data/curriculum.js')
+const { isScriptLanguage } = await import('../src/data/scriptLessons.js')
 const { generateAdaptiveLesson, selectAdaptiveConceptPlan } = await import('../src/services/lessonEngine.js')
 const { getLearnerProfile, recordExerciseAttempt } = await import('../src/services/learnerModel.js')
 const { getLessonsForLanguage } = await import('../src/data/lessons/index.js')
 
 const LANGUAGES = ['en', 'hi', 'mr', 'ta', 'te', 'bn', 'pa', 'gu']
 const mastered = (id) => ({ id, attempts: 4, correct: 4, accuracy: 100, masteryScore: 100, isMastered: true, consecutiveMistakes: 0 })
+const scriptMastered = () => ({
+  'concept-script_vowels': mastered('concept-script_vowels'),
+  'concept-script_consonants': mastered('concept-script_consonants'),
+  'concept-script_matras': mastered('concept-script_matras'),
+  'concept-script_words': mastered('concept-script_words'),
+})
 
 function reset() {
   for (const key of Object.keys(memory)) delete memory[key]
@@ -24,7 +31,8 @@ test('all eight language lessons carry first-class concept metadata and modality
   for (const languageId of LANGUAGES) {
     reset()
     const lesson = generateAdaptiveLesson({ languageId, preferredLang: 'en', topicId: 'travel' })
-    assert.equal(lesson.topicId, 'greetings', `${languageId} must start with its prerequisite concept`)
+    const expectedFirst = isScriptLanguage(languageId) ? 'script_vowels' : 'greetings'
+    assert.equal(lesson.topicId, expectedFirst, `${languageId} must start with its prerequisite concept`)
     assert.equal(lesson.exercises.length, 15)
     assert.ok(lesson.exercises.some((exercise) => exercise.languageSkill === 'speaking'))
     assert.ok(lesson.exercises.some((exercise) => exercise.scriptPractice && exercise.modality === 'script-reading'))
@@ -61,12 +69,18 @@ test('pre-authored curriculum exercises also expose concept metadata in all lang
 test('prerequisites block an explicit advanced request until dependent concepts are mastered', () => {
   const fresh = { languageId: 'hi', concepts: {} }
   assert.deepEqual(selectAdaptiveConceptPlan(fresh, 'travel'), {
+    topicId: 'script_vowels', reason: 'required-prerequisite', requestedTopicId: 'travel',
+  })
+
+  const afterScript = { languageId: 'hi', concepts: scriptMastered() }
+  assert.deepEqual(selectAdaptiveConceptPlan(afterScript, 'travel'), {
     topicId: 'greetings', reason: 'required-prerequisite', requestedTopicId: 'travel',
   })
 
   const ready = {
     languageId: 'hi',
     concepts: {
+      ...scriptMastered(),
       'concept-greetings': mastered('concept-greetings'),
       'concept-everyday': mastered('concept-everyday'),
       'concept-numbers': mastered('concept-numbers'),
@@ -95,6 +109,7 @@ test('a repeated weak concept is selected before later eligible concepts', () =>
   const profile = {
     languageId: 'hi',
     concepts: {
+      ...scriptMastered(),
       'concept-greetings': mastered('concept-greetings'),
       'concept-everyday': mastered('concept-everyday'),
       'concept-numbers': mastered('concept-numbers'),
@@ -109,6 +124,13 @@ test('a repeated weak concept is selected before later eligible concepts', () =>
 
 test('due reviews take medium lesson slots and preserve their concept metadata', () => {
   reset()
+  memory.bharatlingo_learner_stats_v2 = JSON.stringify({
+    hi: {
+      totalAttempts: 6,
+      totalCorrect: 6,
+      concepts: scriptMastered(),
+    },
+  })
   memory.bharatlingo_sm2_items = JSON.stringify({
     hi: [{ word: 'नमस्ते', translation: 'Hello', languageId: 'hi', nextReviewAt: '2000-01-01T00:00:00.000Z', retentionScore: 20, category: 'greetings' }],
   })
@@ -125,7 +147,10 @@ test('mixed retrieval revisits a mastered concept without reteaching it', () => 
     hi: {
       totalAttempts: 6,
       totalCorrect: 6,
-      concepts: { 'concept-greetings': mastered('concept-greetings') },
+      concepts: {
+        ...scriptMastered(),
+        'concept-greetings': mastered('concept-greetings'),
+      },
     },
   })
   const lesson = generateAdaptiveLesson({ languageId: 'hi', preferredLang: 'en', topicId: 'everyday' })
@@ -140,12 +165,13 @@ test('different learner concept profiles receive different eligible activities',
   const learnerB = {
     languageId: 'hi',
     concepts: {
+      ...scriptMastered(),
       'concept-greetings': mastered('concept-greetings'),
       'concept-everyday': mastered('concept-everyday'),
       'concept-numbers': mastered('concept-numbers'),
     },
   }
-  assert.equal(selectAdaptiveConceptPlan(learnerA, 'travel').topicId, 'greetings')
+  assert.equal(selectAdaptiveConceptPlan(learnerA, 'travel').topicId, 'script_vowels')
   assert.equal(selectAdaptiveConceptPlan(learnerB, 'travel').topicId, 'travel')
 })
 

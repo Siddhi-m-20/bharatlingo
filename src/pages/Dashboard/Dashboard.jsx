@@ -19,14 +19,22 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth, hasUserCompletedOnboarding, hasUserCompletedAssessment } from '../../services/auth'
 import { useProgress } from '../../services/progress'
 import { fetchNextAdaptiveLesson, getLessonLibrary } from '../../services/dynamicLessonService'
-import { fetchLearningAnalytics } from '../../services/dbService'
+import { fetchLearningAnalytics, persistLearnerStats } from '../../services/dbService'
 import { getLanguageById } from '../../data/languages'
 import { translateMeaning } from '../../data/lessons/index'
-import { getCurrentCurriculumObjective, getCurriculumObjectiveByTopic } from '../../data/curriculum'
 import {
+  getCurrentCurriculumObjective,
+  getCurriculumObjectiveByTopic,
+  getScriptFoundationStatus,
+} from '../../data/curriculum'
+import { getScriptFamilyInfo, sharesScriptFamily } from '../../data/scriptLessons'
+import {
+  getLearnerProfile,
   getSkillProficiencies,
   getWeakAreas,
   getReviewCandidates,
+  getTopicCategoriesForLanguage,
+  skipScriptFoundation,
   TOPIC_CATEGORIES,
 } from '../../services/learnerModel'
 import { getSM2Stats } from '../../services/spacedRepetition'
@@ -75,7 +83,7 @@ function getDateKey(date) {
 
 export default function Dashboard() {
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, updateUser } = useAuth()
   const { streak, gems } = useProgress()
   const { t, siteLanguage } = useTheme()
 
@@ -100,6 +108,8 @@ export default function Dashboard() {
   const getLocalizedRationale = useCallback((rationale) => {
     if (!rationale) return t('lesson_rationale_general') || 'Personalized exercise sequence aligned with your goals.'
     const norm = String(rationale).toLowerCase()
+    if (norm.includes('script-to-word')) return t('lesson_rationale_script_words') || rationale
+    if (norm.includes('script foundation')) return t('lesson_rationale_script_letters') || rationale
     if (norm.includes('spaced review')) return t('lesson_rationale_spaced_review') || rationale
     if (norm.includes('targeted practice')) return t('lesson_rationale_targeted_practice') || rationale
     if (norm.includes('mastery path') || norm.includes('mastery')) return t('lesson_rationale_mastery') || rationale
@@ -375,14 +385,70 @@ export default function Dashboard() {
   const practicedTopicsList = Object.values(persistedTopics).filter((t) => (t.attempts || 0) > 0)
 
   const [showAllLessons, setShowAllLessons] = useState(false)
+  const [libraryTierFilter, setLibraryTierFilter] = useState('all') // 'all' | 'script' | 'beginner' | 'intermediate' | 'advanced'
+
+  const languageTopics = useMemo(() => (
+    getTopicCategoriesForLanguage(learningLang.id)
+  ), [learningLang.id])
 
   // Stable library index for the current adaptive lesson (1-based position of
-  // its topic in the lesson library). Adaptive lessons carry no fixed unit
-  // number, so this is derived from the topic rather than a hardcoded glyph.
+  // its topic in the language's lesson library).
   const lessonIndex = useMemo(() => {
-    const idx = TOPIC_CATEGORIES.findIndex((t) => t.id === nextLesson?.topicId)
+    const idx = languageTopics.findIndex((t) => t.id === nextLesson?.topicId)
     return idx >= 0 ? idx + 1 : 1
-  }, [nextLesson?.topicId])
+  }, [languageTopics, nextLesson?.topicId])
+
+  const scriptStatus = useMemo(() => {
+    const profile = getLearnerProfile(learningLang.id)
+    return getScriptFoundationStatus(learningLang.id, completedLessonsList, profile)
+  }, [learningLang.id, completedLessonsList, nextLesson?.topicId])
+
+  const scriptFamily = useMemo(() => getScriptFamilyInfo(learningLang.id), [learningLang.id])
+  const alreadySharesScript = sharesScriptFamily(user?.preferredLanguage, learningLang.id)
+
+  const [isSkippingScript, setIsSkippingScript] = useState(false)
+
+  const handleSkipScriptFoundation = async () => {
+    if (isSkippingScript || !scriptStatus.requiresScript) return
+    setIsSkippingScript(true)
+    try {
+      const updatedStats = skipScriptFoundation(learningLang.id)
+      if (user?.id && updatedStats) {
+        await persistLearnerStats(user.id, updatedStats)
+      }
+
+      const scriptLessonIds = scriptStatus.steps.map((s) => s.lessonId)
+      const currentLangProgress = user?.languageProgress?.[learningLang.id] || {}
+      const mergedLangCompleted = Array.from(new Set([
+        ...(Array.isArray(currentLangProgress.completedLessons) ? currentLangProgress.completedLessons : []),
+        ...scriptLessonIds,
+      ]))
+      const mergedAllCompleted = Array.from(new Set([
+        ...(Array.isArray(user?.completedLessons) ? user.completedLessons : []),
+        ...scriptLessonIds,
+      ]))
+
+      if (typeof updateUser === 'function') {
+        await updateUser({
+          completedLessons: mergedAllCompleted,
+          languageProgress: {
+            ...(user?.languageProgress || {}),
+            [learningLang.id]: {
+              ...currentLangProgress,
+              completedLessons: mergedLangCompleted,
+            },
+          },
+          ...(updatedStats ? { learnerStats: updatedStats } : {}),
+        })
+      }
+
+      await loadAdaptiveDashboard()
+    } catch (err) {
+      console.warn('[Dashboard] Skip script foundation error:', err)
+    } finally {
+      setIsSkippingScript(false)
+    }
+  }
 
   // ── 5. Continue Learning Navigation ───────────────────────────────────────
   const handleStartLesson = (topicId = null, lessonId = null) => {
@@ -403,6 +469,11 @@ export default function Dashboard() {
   const allCurriculumLessons = useMemo(() => {
     return getLessonLibrary({ languageId: learningLang.id, siteLanguage })
   }, [learningLang.id, siteLanguage])
+
+  const filteredCurriculumLessons = useMemo(() => {
+    if (libraryTierFilter === 'all') return allCurriculumLessons
+    return allCurriculumLessons.filter((l) => l.difficultyTier === libraryTierFilter)
+  }, [allCurriculumLessons, libraryTierFilter])
 
   const completedLessonsSet = useMemo(() => {
     return new Set(completedLessonsList)
@@ -617,6 +688,116 @@ export default function Dashboard() {
                 )}
               </div>
 
+              {/* 1.25 Duolingo-Style Script-First Roadmap for Non-Latin Indic Scripts */}
+              {scriptStatus.requiresScript && !scriptStatus.isComplete && (
+                <section
+                  aria-label={t('script_path_title')}
+                  className="bg-gradient-to-br from-amber-50 via-white to-emerald-50/40 dark:from-amber-950/30 dark:via-slate-900 dark:to-emerald-950/20 rounded-3xl shadow-sm border border-amber-200/80 dark:border-amber-900/50 p-5 space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                        <Sparkles size={13} />
+                        <span>{t('script_path_badge')} · {scriptFamily.name} ({scriptFamily.nativeName})</span>
+                      </div>
+                      <h2 className="font-black text-base text-[#25231F] dark:text-white">
+                        {t('script_path_title')}
+                      </h2>
+                      <p className="text-xs text-[#77736B] dark:text-slate-400 leading-relaxed">
+                        {alreadySharesScript
+                          ? t('script_path_shared_hint')
+                          : t('script_path_subtitle')}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
+                      {scriptStatus.completedSteps}/{scriptStatus.totalSteps} {t('completed_tag')}
+                    </span>
+                  </div>
+
+                  {/* 5-Stage Visual Progression: Vowels -> Consonants -> Matras -> Small Words -> Greetings */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    {scriptStatus.steps.map((step, idx) => {
+                      const isCurrent = scriptStatus.nextStep?.topicId === step.topicId
+                      const isLocked = !step.isCompleted && !isCurrent
+                      const stepTopic = TOPIC_CATEGORIES.find((c) => c.id === step.topicId)
+                      return (
+                        <button
+                          key={step.topicId}
+                          type="button"
+                          onClick={() => handleStartLesson(step.topicId, step.lessonId)}
+                          className={`p-3 rounded-2xl border text-left transition-all flex flex-col justify-between gap-2 cursor-pointer ${
+                            step.isCompleted
+                              ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
+                              : isCurrent
+                                ? 'bg-white dark:bg-slate-800 border-[#0B8F62] ring-2 ring-[#0B8F62]/25 shadow-sm'
+                                : 'bg-white/60 dark:bg-slate-800/40 border-[#E8E6E0] dark:border-slate-700/70 opacity-80 hover:opacity-100'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-lg">{stepTopic?.icon || '🔤'}</span>
+                            {step.isCompleted ? (
+                              <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400" />
+                            ) : isCurrent ? (
+                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-[#0B8F62] text-white">
+                                {t('script_step_now')}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-black text-slate-400">
+                                {idx + 1}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <p className="font-black text-xs text-[#25231F] dark:text-white leading-snug">
+                              {t(`topic_${step.topicId}`)}
+                            </p>
+                            <p className="text-[10px] text-[#77736B] dark:text-slate-400 mt-0.5">
+                              {isLocked ? t('script_step_up_next') : step.isCompleted ? t('lesson_status_complete') : t('open_lesson')}
+                            </p>
+                          </div>
+                        </button>
+                      )
+                    })}
+
+                    {/* Stage 4 Preview: Conversations & Questions unlocked after Small Words */}
+                    <div className="p-3 rounded-2xl border border-dashed border-[#E8E6E0] dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/40 flex flex-col justify-between gap-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-lg">🙏</span>
+                        <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                          {t('script_step_unlocks')}
+                        </span>
+                      </div>
+                      <div>
+                        <p className="font-black text-xs text-[#25231F] dark:text-slate-200 leading-snug">
+                          {t('topic_greetings')}
+                        </p>
+                        <p className="text-[10px] text-[#77736B] dark:text-slate-400 mt-0.5">
+                          {t('script_then_questions')}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-1 flex-wrap border-t border-amber-200/60 dark:border-amber-900/40">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/letters')}
+                      className="text-xs font-bold text-[#0B8F62] dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      {t('script_open_chart_link')} →
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSkippingScript}
+                      onClick={handleSkipScriptFoundation}
+                      className="text-xs font-bold text-[#77736B] dark:text-slate-400 hover:text-[#25231F] dark:hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {t('script_already_know_skip')} →
+                    </button>
+                  </div>
+                </section>
+              )}
+
               {activeCurriculumObjective && activeObjectiveTopic && (
                 <section className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-[#E8E6E0] dark:border-slate-800 p-5 space-y-3" aria-label={t('curriculum_current_objective')}>
                   <div className="flex items-start justify-between gap-3">
@@ -713,7 +894,7 @@ export default function Dashboard() {
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
-                  {TOPIC_CATEGORIES.slice(0, 6).map((topic) => {
+                  {languageTopics.slice(0, 6).map((topic) => {
                     const isWeak = weakAreas.topics.some((w) => w.id === topic.id)
                     const topicLabel = t(`topic_${topic.id}`) || topic.name
                     return (
@@ -751,10 +932,81 @@ export default function Dashboard() {
                 </div>
               </div>
 
+              {/* 3.5 Endless Infinite Fluency Mode (Beginner / Intermediate / Advanced) */}
+              <div className="bg-gradient-to-br from-emerald-50 via-white to-sky-50/60 dark:from-emerald-950/30 dark:via-slate-900 dark:to-sky-950/20 rounded-3xl shadow-sm border border-emerald-200/80 dark:border-emerald-900/50 p-5 space-y-3.5">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-[#0B8F62] dark:text-[#34D399]">
+                      <Zap size={14} />
+                      <span>{t('infinite_mode_badge')}</span>
+                    </div>
+                    <h2 className="font-black text-base text-[#25231F] dark:text-white mt-0.5">
+                      {t('infinite_mode_title')}
+                    </h2>
+                    <p className="text-xs text-[#77736B] dark:text-slate-400 mt-0.5 leading-relaxed">
+                      {t('infinite_mode_subtitle')}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {[
+                    {
+                      tier: 'beginner',
+                      badge: 'A0–A1',
+                      label: t('level_beginner'),
+                      desc: t('infinite_beginner_desc'),
+                      style: 'border-emerald-200 dark:border-emerald-800/70 bg-white dark:bg-slate-800/80 hover:border-emerald-500',
+                      pill: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300',
+                    },
+                    {
+                      tier: 'intermediate',
+                      badge: 'A2–B1',
+                      label: t('level_intermediate'),
+                      desc: t('infinite_intermediate_desc'),
+                      style: 'border-sky-200 dark:border-sky-800/70 bg-white dark:bg-slate-800/80 hover:border-sky-500',
+                      pill: 'bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-300',
+                    },
+                    {
+                      tier: 'advanced',
+                      badge: 'B2–C1',
+                      label: t('level_advanced'),
+                      desc: t('infinite_advanced_desc'),
+                      style: 'border-purple-200 dark:border-purple-800/70 bg-white dark:bg-slate-800/80 hover:border-purple-500',
+                      pill: 'bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-300',
+                    },
+                  ].map((item) => (
+                    <motion.button
+                      key={item.tier}
+                      type="button"
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => handleStartLesson(null, `${learningLang.id}-adaptive-infinite_${item.tier}-${Date.now()}`)}
+                      className={`p-3.5 rounded-2xl border-2 text-left transition-all flex flex-col justify-between gap-2 cursor-pointer ${item.style}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${item.pill}`}>
+                          {item.badge}
+                        </span>
+                        <Play size={13} className="text-[#0B8F62] dark:text-[#34D399] fill-current" />
+                      </div>
+                      <div>
+                        <p className="font-black text-xs text-[#25231F] dark:text-white">
+                          {item.label}
+                        </p>
+                        <p className="text-[10px] text-[#77736B] dark:text-slate-400 mt-0.5 leading-snug">
+                          {item.desc}
+                        </p>
+                      </div>
+                    </motion.button>
+                  ))}
+                </div>
+              </div>
+
               {/* 4. Authentic Lessons Library */}
               {allCurriculumLessons.length > 0 && (
                 <div className="bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-[#E8E6E0] dark:border-slate-800 p-5 space-y-3.5">
-                    <div className="flex items-center justify-between pb-2 border-b border-[#E8E6E0]/70 dark:border-slate-800">
+                    <div className="flex items-center justify-between pb-2 border-b border-[#E8E6E0]/70 dark:border-slate-800 flex-wrap gap-2">
                       <div>
                         <h2 className="font-black text-sm text-[#25231F] dark:text-white flex items-center gap-1.5">
                           <BookOpen size={16} className="text-[#0B8F62]" />
@@ -769,9 +1021,47 @@ export default function Dashboard() {
                       </span>
                     </div>
 
+                    {/* Level Track Filter Pills */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { id: 'all', label: t('filter_all_levels') },
+                        ...(scriptStatus.requiresScript ? [{ id: 'script', label: t('script_foundation_tag') }] : []),
+                        { id: 'beginner', label: t('level_beginner') },
+                        { id: 'intermediate', label: t('level_intermediate') },
+                        { id: 'advanced', label: t('level_advanced') },
+                      ].map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => { setLibraryTierFilter(tab.id); setShowAllLessons(true) }}
+                          className={`px-3 py-1 rounded-full text-[11px] font-black transition-all cursor-pointer ${
+                            libraryTierFilter === tab.id
+                              ? 'bg-[#0B8F62] text-white shadow-xs'
+                              : 'bg-[#F7F5EF] dark:bg-slate-800 text-[#77736B] dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {(showAllLessons ? allCurriculumLessons : allCurriculumLessons.slice(0, 6)).map((lesson) => {
+                      {(showAllLessons ? filteredCurriculumLessons : filteredCurriculumLessons.slice(0, 6)).map((lesson) => {
                         const isCompleted = completedLessonsSet.has(lesson.id)
+                        const tierBadgeClass = lesson.difficultyTier === 'advanced'
+                          ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300'
+                          : lesson.difficultyTier === 'intermediate'
+                            ? 'bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-300'
+                            : lesson.difficultyTier === 'script'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                              : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                        const tierLabel = lesson.difficultyTier === 'advanced'
+                          ? t('level_advanced')
+                          : lesson.difficultyTier === 'intermediate'
+                            ? t('level_intermediate')
+                            : lesson.difficultyTier === 'script'
+                              ? t('script_foundation_tag')
+                              : t('level_beginner')
                         return (
                           <div
                             key={lesson.id}
@@ -779,15 +1069,14 @@ export default function Dashboard() {
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="min-w-0 flex-1">
-                                <span className="text-[9px] font-black uppercase tracking-wider text-[#77736B] dark:text-slate-400 block truncate">
-                                  {t('lesson_id_label')}: {lesson.id}
-                                </span>
-                                <h3 className="font-black text-xs text-[#25231F] dark:text-white truncate mt-0.5">
-                                  {lesson.title}
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${tierBadgeClass}`}>
+                                    {tierLabel} · {lesson.level}
+                                  </span>
+                                </div>
+                                <h3 className="font-black text-xs text-[#25231F] dark:text-white truncate mt-1">
+                                  {lesson.icon} {lesson.title}
                                 </h3>
-                                <p className="text-[10px] text-[#0B8F62] dark:text-[#34D399] font-bold truncate">
-                                  {learningLang.name} · {t('lesson_difficulty_hard')}
-                                </p>
                               </div>
                               {isCompleted ? (
                                 <span className="shrink-0 flex items-center gap-1 text-[10px] font-black text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
@@ -823,13 +1112,13 @@ export default function Dashboard() {
                       })}
                     </div>
 
-                    {allCurriculumLessons.length > 6 && (
+                    {filteredCurriculumLessons.length > 6 && (
                       <button
                         type="button"
                         onClick={() => setShowAllLessons((prev) => !prev)}
                         className="w-full py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-black transition-colors cursor-pointer text-center"
                       >
-                        {showAllLessons ? (t('show_fewer_lessons') || 'Show Fewer Lessons') : `${t('view_all_lessons') || 'View All Lessons'} (${allCurriculumLessons.length}) →`}
+                        {showAllLessons ? (t('show_fewer_lessons') || 'Show Fewer Lessons') : `${t('view_all_lessons') || 'View All Lessons'} (${filteredCurriculumLessons.length}) →`}
                       </button>
                     )}
                   </div>

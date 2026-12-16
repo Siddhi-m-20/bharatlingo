@@ -22,10 +22,17 @@ import SentenceOrderExercise from '../../components/SentenceOrderExercise/Senten
 import ReadingExercise from '../../components/ReadingExercise/ReadingExercise'
 import { digitToLanguageWord, sanitizeLanguageOptions, getPromptText, getLocalizedTopicName } from '../../data/translations.js'
 import { localizeLesson, translateMeaning } from '../../data/lessons/index'
-import { Sparkles, Crown, Brain, Lightbulb } from 'lucide-react'
+import { Sparkles, Crown, Brain, Lightbulb, RotateCcw } from 'lucide-react'
 import { triggerConfetti } from '../../utils/confetti'
 import { ttsService } from '../../services/audio/AudioService'
 import { useTheme } from '../../services/themeContext'
+import {
+  createLessonQueueState,
+  getActiveExercise,
+  recordLessonQueueAnswer,
+  advanceLessonQueue,
+  getLessonProgressPercent,
+} from '../../services/lessonQueue'
 
 export default function Lesson() {
   const { lessonId } = useParams()
@@ -46,7 +53,8 @@ export default function Lesson() {
 
   const [lesson, setLesson] = useState(null)
   const [nextLesson, setNextLesson] = useState(null)
-  const [currentExercise, setCurrentExercise] = useState(0)
+  const [queueState, setQueueState] = useState(() => createLessonQueueState([]))
+  const [lastQueueOutcome, setLastQueueOutcome] = useState({ queuedForMistakeReview: false, reQueuedAgain: false, mistakeFixed: false })
   const [answers, setAnswers] = useState([])
   const [showResult, setShowResult] = useState(false)
   const [selectedAnswer, setSelectedAnswer] = useState('')
@@ -56,6 +64,16 @@ export default function Lesson() {
   const [perfectLesson, setPerfectLesson] = useState(true)
   const [streakResult, setStreakResult] = useState({ increased: false, newStreak: 1 })
   const [totalXPEarned, setTotalXPEarned] = useState(0)
+
+  const activeExercise = getActiveExercise(queueState)
+  const isMistakeReviewMode = Boolean(queueState?.isMistakeReviewMode)
+  const remainingMistakesCount = isMistakeReviewMode
+    ? 1 + (queueState?.mistakeQueue?.length || 0)
+    : (queueState?.mistakeQueue?.length || 0)
+  const progressPercent = getLessonProgressPercent(queueState)
+  const isFinalStep = isMistakeReviewMode
+    ? (queueState?.mistakeQueue?.length || 0) === 0
+    : (queueState?.currentIndex >= Math.max(0, (queueState?.baseCount || 1) - 1) && (queueState?.mistakeQueue?.length || 0) === 0)
 
   const exerciseStartTimeRef = useRef(Date.now())
   const lessonStartTimeRef = useRef(Date.now())
@@ -95,8 +113,10 @@ if (cancelled) return
 
       // Ensure all exercises, prompts, options, and word meanings are 100% localized to preferred language
       const localizedLesson = localizeLesson(loadedLesson, user.learningLanguage, preferredLang)
-      setLesson(localizedLesson || loadedLesson)
-      setCurrentExercise(0)
+      const finalLesson = localizedLesson || loadedLesson
+      setLesson(finalLesson)
+      setQueueState(createLessonQueueState(finalLesson?.exercises || []))
+      setLastQueueOutcome({ queuedForMistakeReview: false, reQueuedAgain: false, mistakeFixed: false })
       setAnswers([])
       setSelectedAnswer('')
       setCurrentExplanation(null)
@@ -104,6 +124,7 @@ if (cancelled) return
       setHintVisible(false)
       setLessonComplete(false)
       setPerfectLesson(true)
+      setTotalXPEarned(0)
       exerciseStartTimeRef.current = Date.now()
       lessonStartTimeRef.current = Date.now()
       ttsService.stop()
@@ -125,12 +146,12 @@ if (cancelled) return
   }, [lessonId, user?.learningLanguage, user?.preferredLanguage, user?.goal, navigate])
 
   const handleAnswer = (answer, { skipped = false } = {}) => {
-    if (showResult || !lesson) return
+    if (showResult || !lesson || !activeExercise) return
 
     const timeSpentMs = Date.now() - exerciseStartTimeRef.current
     setSelectedAnswer(answer)
-    const currentExerciseData = lesson.exercises[currentExercise]
-    
+    const currentExerciseData = activeExercise
+
     // Grade through the submission pipeline (validation -> explanation -> mistake -> mastery)
     let isCorrect = false
     let explanation = null
@@ -142,25 +163,23 @@ if (cancelled) return
     } else if (currentExerciseData.type === 'matching' || answer === 'matched_all') {
       isCorrect = true
     } else {
-      // Generate a stable eventId for this attempt; used for idempotent reward processing
-      const eventId = `${lessonId}:${currentExercise}:${answers.length}`
-    const submission = submitExerciseAnswer({
-      languageId: user?.learningLanguage || 'hi',
-      exercise: currentExerciseData,
-      input: answer,
-      interfaceLang: user?.preferredLanguage || 'en',
-      eventId,
-    })
-    if (submission.ok) {
-      isCorrect = submission.isCorrect
-      explanation = submission.explanation
-      submissionHandled = true
-      reward = submission.reward
-    }
+      const eventId = `${lessonId}:${queueState.stepCounter}:${answers.length}`
+      const submission = submitExerciseAnswer({
+        languageId: user?.learningLanguage || 'hi',
+        exercise: currentExerciseData,
+        input: answer,
+        interfaceLang: user?.preferredLanguage || 'en',
+        eventId,
+      })
+      if (submission.ok) {
+        isCorrect = submission.isCorrect
+        explanation = submission.explanation
+        submissionHandled = true
+        reward = submission.reward
+      }
     }
 
     if (!submissionHandled) {
-      // Fallback recording for skipped/matching/unvalidated types
       const learnerStats = recordExerciseAttempt(user.learningLanguage, currentExerciseData, isCorrect, { timeSpentMs })
       if (user?.id && learnerStats) persistLearnerStats(user.id, learnerStats)
     }
@@ -174,30 +193,52 @@ if (cancelled) return
       audioFX.playCorrect()
     }
 
-    const xpEarned = isCorrect ? (reward?.xp ?? (currentExerciseData.xp || 10)) : 0
-    setAnswers((prev) => [...prev, { exercise: currentExercise, answer, isCorrect, skipped, xp: xpEarned }])
+    const baseXp = isCorrect ? (isMistakeReviewMode ? 5 : (reward?.xp ?? (currentExerciseData.xp || 10))) : 0
+    const {
+      nextState,
+      queuedForMistakeReview,
+      reQueuedAgain,
+      mistakeFixed,
+    } = recordLessonQueueAnswer(queueState, { isCorrect, skipped, xp: baseXp })
+
+    setQueueState(nextState)
+    setLastQueueOutcome({ queuedForMistakeReview, reQueuedAgain, mistakeFixed })
+    setAnswers((prev) => [
+      ...prev,
+      {
+        step: queueState.stepCounter,
+        answer,
+        isCorrect,
+        skipped,
+        xp: baseXp,
+        isMistakeReview: isMistakeReviewMode,
+      },
+    ])
     setShowResult(true)
 
-    if (isCorrect) {
-      addXP(xpEarned)
-      setTotalXPEarned((prev) => prev + xpEarned)
+    if (isCorrect && baseXp > 0) {
+      addXP(baseXp)
+      setTotalXPEarned((prev) => prev + baseXp)
     }
   }
 
   const handleNext = () => {
     if (!lesson) return
-    if (currentExercise < lesson.exercises.length - 1) {
-      setCurrentExercise(currentExercise + 1)
-      setShowResult(false)
-      setSelectedAnswer('')
-      setHintVisible(false)
-      setCurrentExplanation(null)
-      exerciseStartTimeRef.current = Date.now()
-    } else {
-      // handleAnswer has already recorded the current response in `answers`.
-      // Passing it directly avoids counting the final exercise twice.
-      completeLessonFlow(answers)
+    const nextQueue = advanceLessonQueue(queueState)
+    if (nextQueue.isFinished) {
+      setQueueState(nextQueue)
+      // Use honest first-attempt results for lesson accuracy & mastery analytics
+      completeLessonFlow(nextQueue.firstAttemptResults.length > 0 ? nextQueue.firstAttemptResults : answers)
+      return
     }
+
+    setQueueState(nextQueue)
+    setLastQueueOutcome({ queuedForMistakeReview: false, reQueuedAgain: false, mistakeFixed: false })
+    setShowResult(false)
+    setSelectedAnswer('')
+    setHintVisible(false)
+    setCurrentExplanation(null)
+    exerciseStartTimeRef.current = Date.now()
   }
 
   const completeLessonFlow = async (latestAnswers = answers) => {
@@ -224,13 +265,17 @@ if (cancelled) return
       setTotalXPEarned((prev) => prev + baseBonus)
     } catch {}
 
+    const stableLessonId = lesson?.topicId
+      ? `${user.learningLanguage}-adaptive-${lesson.topicId}`
+      : lessonId
+
     try {
       if (isLegendary) {
         if (completeLegendaryLesson) {
-          await completeLegendaryLesson(lessonId)
+          await completeLegendaryLesson(stableLessonId)
         }
       } else {
-        await completeLesson(lessonId, {
+        await completeLesson(stableLessonId, {
           xpEarned: earnedXP,
           accuracy,
           isPerfect,
@@ -302,6 +347,7 @@ if (cancelled) return
   const getCorrectAnswerLabel = (exercise) => {
     if (!exercise) return ''
     if (exercise.type === 'matching') return t('match_words_meanings') || 'Match every word with its meaning'
+    if (exercise.isScriptExercise) return exercise.correctAnswer || exercise.targetWord || ''
     const prefCode = user?.preferredLanguage || 'en'
     const isTarget = exercise.type === 'fill-blank' || (exercise.word && exercise.correctAnswer === exercise.word)
     if (!isTarget && prefCode !== 'en') {
@@ -312,13 +358,15 @@ if (cancelled) return
   }
 
   const getExerciseHeader = () => {
-    const curEx = lesson?.exercises?.[currentExercise]
+    const curEx = activeExercise
     const prefLang = user?.preferredLanguage || 'en'
 
     // Skill / Category detection
     const cat = (curEx?.category || curEx?.skill || curEx?.type || '').toLowerCase()
     let categoryKey = 'vocabulary'
-    if (cat === 'grammar' || cat === 'sentence-order' || cat === 'fill-blank') {
+    if (cat.startsWith('script_') || curEx?.isScriptExercise) {
+      categoryKey = 'script_foundation_tag'
+    } else if (cat === 'grammar' || cat === 'sentence-order' || cat === 'fill-blank') {
       categoryKey = 'grammar'
     } else if (cat === 'listening') {
       categoryKey = 'listening_practice'
@@ -330,7 +378,7 @@ if (cancelled) return
       categoryKey = 'vocabulary'
     }
 
-    const localizedCategory = t(categoryKey) || (categoryKey === 'vocabulary' ? 'Vocabulary' : 'Grammar & Syntax')
+    const localizedCategory = t(categoryKey) || (categoryKey === 'script_foundation_tag' ? 'Script Foundation' : categoryKey === 'vocabulary' ? 'Vocabulary' : 'Grammar & Syntax')
 
     // Localized topic if available
     let localizedTopic = ''
@@ -345,8 +393,8 @@ if (cancelled) return
   }
 
   const renderExercise = () => {
-    if (!lesson || !lesson.exercises[currentExercise]) return null
-    const exercise = lesson.exercises[currentExercise]
+    if (!lesson || !activeExercise) return null
+    const exercise = activeExercise
 
     switch (exercise.type) {
       case 'sentence-order':
@@ -386,6 +434,146 @@ if (cancelled) return
       case 'multiple-choice': {
         const langCode = user?.learningLanguage || 'hi'
         const prefCode = user?.preferredLanguage || 'en'
+
+        // Specialized Duolingo-style Script Foundation Card (Vowels, Consonants, Small Words)
+        if (exercise.isScriptExercise) {
+          const card = exercise.scriptCard || null
+          const isLargeScriptOptions = card?.optionStyle === 'large-script'
+          const scriptOptions = Array.isArray(exercise.options) ? exercise.options : []
+
+          return (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                  <Sparkles size={12} />
+                  <span>{t('script_foundation_tag') || 'Script Foundation'}</span>
+                </span>
+              </div>
+
+              <h3 className="text-xl md:text-2xl font-bold text-[#25231F] dark:text-white">
+                {exercise.prompt}
+              </h3>
+
+              {/* Visual Script Character / Word Breakdown Hero Card */}
+              {card && (
+                <div className="p-5 md:p-6 rounded-2xl bg-gradient-to-br from-[#F7F5EF] via-white to-emerald-50/50 dark:from-slate-800/80 dark:via-slate-900 dark:to-emerald-950/20 border-2 border-[#E8E6E0] dark:border-slate-700 flex flex-col items-center text-center gap-3">
+                  {card.mode === 'letter-intro' && (
+                    <>
+                      <div className="text-6xl md:text-7xl font-black text-[#25231F] dark:text-white tracking-wide leading-tight select-none">
+                        {card.char}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <AudioButton text={card.audioText || card.char} languageId={langCode} />
+                        {card.exampleWord && (
+                          <span className="text-xs font-bold px-3 py-1 rounded-full bg-white dark:bg-slate-800 border border-[#E8E6E0] dark:border-slate-700 text-[#77736B] dark:text-slate-300">
+                            {t('script_example_in') || 'In word'}: <strong className="text-[#25231F] dark:text-white">{card.exampleWord}</strong> ({card.exampleMeaning})
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {card.mode === 'sound-prompt' && (
+                    <>
+                      <div className="px-5 py-2.5 rounded-2xl bg-[#0B8F62]/10 dark:bg-emerald-950/50 border border-[#0B8F62]/25 text-3xl md:text-4xl font-black text-[#0B8F62] dark:text-emerald-300">
+                        “{card.sound}”
+                      </div>
+                      {card.cue && (
+                        <p className="text-xs font-semibold text-[#77736B] dark:text-slate-400">
+                          {card.cue}
+                        </p>
+                      )}
+                      <AudioButton text={card.audioText} languageId={langCode} />
+                    </>
+                  )}
+
+                  {card.mode === 'word-anchor' && (
+                    <>
+                      <div className="text-4xl md:text-5xl font-black text-[#25231F] dark:text-white">
+                        {card.char}
+                      </div>
+                      {card.subLabel && (
+                        <span className="text-xs font-bold text-[#0B8F62] dark:text-emerald-400">
+                          {card.subLabel}
+                        </span>
+                      )}
+                      <AudioButton text={card.audioText || card.char} languageId={langCode} />
+                    </>
+                  )}
+
+                  {card.mode === 'word-breakdown' && (
+                    <>
+                      <div className="text-4xl md:text-5xl font-black text-[#25231F] dark:text-white tracking-wide">
+                        {card.word}
+                      </div>
+                      {Array.isArray(card.parts) && card.parts.length > 0 && (
+                        <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                          {card.parts.map((part, pIdx) => (
+                            <div key={pIdx} className="flex items-center gap-2">
+                              <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-[#E8E6E0] dark:border-slate-700 shadow-xs flex flex-col items-center min-w-[54px]">
+                                <span className="text-xl font-black text-[#25231F] dark:text-white leading-none">
+                                  {part.char}
+                                </span>
+                                <span className="text-[11px] font-bold text-[#0B8F62] dark:text-emerald-400 mt-1">
+                                  {part.roman}
+                                </span>
+                              </div>
+                              {pIdx < card.parts.length - 1 && (
+                                <span className="text-sm font-black text-[#77736B] dark:text-slate-500">+</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <AudioButton text={card.audioText || card.word} languageId={langCode} />
+                    </>
+                  )}
+
+                  {card.mode === 'meaning-prompt' && (
+                    <>
+                      <div className="text-2xl md:text-3xl font-black text-[#25231F] dark:text-white">
+                        {card.meaning}
+                      </div>
+                      <AudioButton text={card.audioText} languageId={langCode} />
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                {scriptOptions.map((option, index) => {
+                  const isMatch = option === exercise.correctAnswer
+                  return (
+                    <motion.button
+                      key={index}
+                      type="button"
+                      className={`
+                        ${isLargeScriptOptions ? 'py-5 px-4 text-center text-2xl md:text-3xl font-black' : 'p-4 text-center text-lg font-bold'}
+                        rounded-2xl border-2 transition-all
+                        ${showResult && isMatch
+                          ? 'border-[#2F9E69] bg-emerald-100 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400'
+                          : selectedAnswer === option
+                            ? showResult
+                              ? 'border-[#D84B42] bg-rose-100 text-rose-950 dark:bg-rose-950/70 dark:text-rose-100 dark:border-rose-400'
+                              : 'border-[#0B8F62] bg-emerald-50 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 ring-2 ring-emerald-500/40 shadow-sm'
+                          : 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/50 dark:hover:border-emerald-400/70 text-[#25231F] dark:text-slate-100'
+                        }
+                        ${showResult ? 'cursor-not-allowed' : 'cursor-pointer'}
+                      `}
+                      onClick={() => !showResult && handleAnswer(option)}
+                      disabled={showResult}
+                      whileHover={!showResult ? { scale: 1.02 } : {}}
+                      whileTap={!showResult ? { scale: 0.98 } : {}}
+                    >
+                      <span>{option}</span>
+                    </motion.button>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        }
+
         const isTarget = exercise.type === 'fill-blank' || (exercise.word && exercise.correctAnswer === exercise.word)
         const optionLang = isTarget ? langCode : prefCode
         const cleanCorrect = digitToLanguageWord(exercise.correctAnswer, optionLang)
@@ -664,7 +852,7 @@ if (cancelled) return
     const lastAnswer = answers[answers.length - 1]
     const isCorrect = lastAnswer?.isCorrect || false
     const wasSkipped = lastAnswer?.skipped || false
-    const exercise = lesson.exercises[currentExercise]
+    const exercise = activeExercise
 
     return (
       <div className="text-center py-4 border-t border-[#E8E6E0] dark:border-slate-800 mt-6">
@@ -674,7 +862,13 @@ if (cancelled) return
             animate={{ scale: 1 }}
             className={`text-2xl font-bold ${wasSkipped ? 'text-gray-600 dark:text-gray-300' : isCorrect ? 'text-[#2F9E69]' : 'text-[#D84B42]'}`}
           >
-            {wasSkipped ? (t('speaking_skipped') || 'Speaking skipped') : isCorrect ? (t('excellent') || '✓ Excellent!') : (t('not_quite') || '✗ Not quite right')}
+            {wasSkipped
+              ? (t('speaking_skipped') || 'Speaking skipped')
+              : lastQueueOutcome.mistakeFixed
+                ? (t('mistake_fixed_title') || '✓ Mistake Fixed!')
+                : isCorrect
+                  ? (t('excellent') || '✓ Excellent!')
+                  : (t('not_quite') || '✗ Not quite right')}
           </motion.div>
         </div>
 
@@ -690,13 +884,20 @@ if (cancelled) return
           </p>
         )}
 
+        {(lastQueueOutcome.queuedForMistakeReview || lastQueueOutcome.reQueuedAgain) && (
+          <div className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-xs font-bold">
+            <RotateCcw size={12} />
+            <span>{t('mistake_queued_notice') || 'You will retry this mistake at the end of the lesson'}</span>
+          </div>
+        )}
+
         {isCorrect && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             className="text-[#F39A45] font-bold text-sm mt-1"
           >
-            +{exercise.xp || 10} XP
+            +{lastAnswer?.xp || exercise?.xp || 10} XP
           </motion.div>
         )}
 
@@ -725,7 +926,8 @@ if (cancelled) return
 
 
   if (lessonComplete) {
-    const correctCount = answers.filter((a) => a.isCorrect).length
+    const scoredList = queueState.firstAttemptResults.length > 0 ? queueState.firstAttemptResults : answers
+    const correctCount = scoredList.filter((a) => a.isCorrect).length
     const accuracy = Math.round((correctCount / Math.max(1, lesson?.exercises?.length || 1)) * 100)
 
     return (
@@ -764,6 +966,18 @@ if (cancelled) return
           </div>
         )}
 
+        {isMistakeReviewMode && (
+          <div className="mb-3 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-500 to-orange-500 text-white font-bold text-xs flex items-center justify-between shadow-md">
+            <div className="flex items-center gap-2">
+              <RotateCcw className="w-4 h-4" />
+              <span>{t('mistake_review_banner') || 'MISTAKE REVIEW — Let’s fix what you missed!'}</span>
+            </div>
+            <span className="bg-white/20 px-2.5 py-0.5 rounded-full text-[11px]">
+              {remainingMistakesCount} {t('left_label') || 'left'}
+            </span>
+          </div>
+        )}
+
         <div className="flex items-center justify-between mb-2">
           <button
             onClick={() => navigate('/dashboard')}
@@ -785,7 +999,7 @@ if (cancelled) return
         </div>
 
         <ProgressBar
-          progress={((currentExercise + 1) / lesson.exercises.length) * 100}
+          progress={progressPercent}
           showLabel={false}
         />
       </div>
@@ -795,7 +1009,7 @@ if (cancelled) return
         <QuestionCard showResult={showResult} isCorrect={answers[answers.length - 1]?.isCorrect}>
           <AnimatePresence mode="wait">
             <motion.div
-              key={currentExercise}
+              key={`${lesson.id}-${queueState.stepCounter}`}
               initial={{ opacity: 0, x: 40 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -40 }}
@@ -812,7 +1026,9 @@ if (cancelled) return
       <div className="w-full max-w-2xl mx-auto flex justify-between items-center pt-2">
         <div className="flex items-center gap-3">
           <div className="text-xs text-gray-600 dark:text-gray-300 font-bold">
-            {t('exercise_counter') || 'Exercise'} {currentExercise + 1} {t('of_word') || 'of'} {lesson.exercises.length}
+            {isMistakeReviewMode
+              ? `${t('mistake_review_short') || 'Mistake Review'} (${remainingMistakesCount} ${t('left_label') || 'left'})`
+              : `${t('exercise_counter') || 'Exercise'} ${queueState.currentIndex + 1} ${t('of_word') || 'of'} ${queueState.baseCount}`}
           </div>
           {!showResult && (
             <button
@@ -826,13 +1042,13 @@ if (cancelled) return
         </div>
         {showResult && (
           <Button onClick={handleNext} size="large">
-            {currentExercise === lesson.exercises.length - 1 ? (t('complete_lesson') || 'Complete Lesson') : (t('continue') || 'Continue')}
+            {isFinalStep ? (t('complete_lesson') || 'Complete Lesson') : (t('continue') || 'Continue')}
           </Button>
         )}
       </div>
       {hintVisible && !showResult && (
         <div className="w-full max-w-2xl mx-auto mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
-          <span className="font-bold">{t('answer_label') || 'Answer:'} </span>{getCorrectAnswerLabel(lesson.exercises[currentExercise])}
+          <span className="font-bold">{t('answer_label') || 'Answer:'} </span>{getCorrectAnswerLabel(activeExercise)}
           <span className="ml-2 text-xs opacity-75">{t('try_it_now') || 'Try it now to earn the exercise XP.'}</span>
         </div>
       )}

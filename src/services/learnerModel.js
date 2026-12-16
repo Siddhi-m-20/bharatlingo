@@ -13,6 +13,7 @@
 import { getMistakes, recordMistake as recordMistakeInBank, updateWordMastery, getMasteryMap } from './mistakeService.js'
 import { getDueSM2Items, recordSM2Review, getSM2Stats, getSM2ItemsByLanguage } from './spacedRepetition.js'
 import { getConceptForTopic } from '../data/curriculum.js'
+import { isScriptLanguage, SCRIPT_TOPIC_IDS } from '../data/scriptLessons.js'
 
 
 const LEARNER_STATS_KEY = 'bharatlingo_learner_stats_v2'
@@ -25,19 +26,41 @@ export const SKILL_TYPES = {
   READING:    'reading',
 }
 
-export const TOPIC_CATEGORIES = [
-  { id: 'greetings',  name: 'Greetings & Etiquette',  icon: '🙏' },
-  { id: 'everyday',   name: 'Everyday Essentials',    icon: '🌅' },
-  { id: 'food',       name: 'Food & Dining',          icon: '🍛' },
-  { id: 'numbers',    name: 'Numbers & Counting',     icon: '🔢' },
-  { id: 'family',     name: 'Family & Relations',     icon: '👨‍👩‍👦' },
-  { id: 'travel',     name: 'Travel & Directions',    icon: '🛺' },
-  { id: 'market',     name: 'Shopping & Market',      icon: '🛍️' },
-  { id: 'grammar',    name: 'Grammar & Syntax',       icon: '📝' },
-  { id: 'weather',    name: 'Weather & Seasons',      icon: '🌤️' },
-  { id: 'emotions',   name: 'Emotions & Feelings',    icon: '😊' },
-  { id: 'culture',    name: 'Culture & Traditions',   icon: '🎉' },
+export const SCRIPT_TOPIC_CATEGORIES = [
+  { id: 'script_vowels',     name: 'Script: Vowels & Sounds',         icon: '🔤', isScript: true, tier: 'script' },
+  { id: 'script_consonants', name: 'Script: Core Consonants',         icon: '✍️', isScript: true, tier: 'script' },
+  { id: 'script_matras',     name: 'Script: Vowel Signs & Blending',  icon: '🧩', isScript: true, tier: 'script' },
+  { id: 'script_words',      name: 'First Small Words',               icon: '📖', isScript: true, tier: 'script' },
 ]
+
+export const STANDARD_TOPIC_CATEGORIES = [
+  { id: 'greetings',       name: 'Greetings & Etiquette',      icon: '🙏', tier: 'beginner' },
+  { id: 'everyday',        name: 'Everyday Essentials',        icon: '🌅', tier: 'beginner' },
+  { id: 'numbers',         name: 'Numbers & Counting',         icon: '🔢', tier: 'beginner' },
+  { id: 'family',          name: 'Family & Relations',         icon: '👨‍👩‍👦', tier: 'beginner' },
+  { id: 'food',            name: 'Food & Dining',              icon: '🍛', tier: 'beginner' },
+  { id: 'travel',          name: 'Travel & Directions',        icon: '🛺', tier: 'beginner' },
+  { id: 'market',          name: 'Shopping & Market',          icon: '🛍️', tier: 'beginner' },
+  { id: 'grammar',         name: 'Grammar & Syntax',           icon: '📝', tier: 'intermediate' },
+  { id: 'weather',         name: 'Weather & Seasons',          icon: '🌤️', tier: 'intermediate' },
+  { id: 'emotions',        name: 'Emotions & Feelings',        icon: '😊', tier: 'intermediate' },
+  { id: 'work_routine',    name: 'Daily Routine & Work',       icon: '💼', tier: 'intermediate' },
+  { id: 'health',          name: 'Health & Emergencies',       icon: '🏥', tier: 'intermediate' },
+  { id: 'hobbies_tech',    name: 'Hobbies, Media & Tech',      icon: '🎧', tier: 'intermediate' },
+  { id: 'culture',         name: 'Culture & Traditions',       icon: '🎉', tier: 'advanced' },
+  { id: 'opinions',        name: 'Opinions & Discussion',      icon: '🗣️', tier: 'advanced' },
+  { id: 'idioms_proverbs', name: 'Idioms & Proverbs',          icon: '🪔', tier: 'advanced' },
+  { id: 'formal_business', name: 'Formal & Business Fluency',  icon: '🏛️', tier: 'advanced' },
+]
+
+export const TOPIC_CATEGORIES = [
+  ...SCRIPT_TOPIC_CATEGORIES,
+  ...STANDARD_TOPIC_CATEGORIES,
+]
+
+export function getTopicCategoriesForLanguage(languageId) {
+  return isScriptLanguage(languageId) ? TOPIC_CATEGORIES : STANDARD_TOPIC_CATEGORIES
+}
 
 /**
  * Infer skill type from exercise metadata
@@ -457,4 +480,38 @@ export function getSkillProficiencies(languageId = 'hi') {
     difficulty: profile.currentDifficultyLevel || 1,
     totalAttempts: profile.totalAttempts || 0,
   }
+}
+
+/**
+ * Mark the 3 script-foundation concepts as mastered for learners who already
+ * know how to read the target script (e.g., Hindi speaker learning Marathi,
+ * or heritage speakers). Persists durably to localStorage and returns the full
+ * learner stats object so callers can sync immediately to Supabase.
+ */
+export function skipScriptFoundation(languageId) {
+  if (!languageId || !isScriptLanguage(languageId)) return null
+  const all = loadAllStats()
+  const profile = getLearnerProfile(languageId, all)
+  const now = new Date().toISOString()
+
+  for (const topicId of SCRIPT_TOPIC_IDS) {
+    const conceptId = `concept-${topicId}`
+    const existing = profile.concepts[conceptId] || {}
+    profile.concepts[conceptId] = {
+      id: conceptId,
+      attempts: Math.max(2, Number(existing.attempts) || 0),
+      correct: Math.max(2, Number(existing.correct) || 0),
+      accuracy: 100,
+      masteryScore: 100,
+      isMastered: true,
+      consecutiveMistakes: 0,
+      skippedByLearner: true,
+      lastAttemptAt: now,
+    }
+  }
+
+  profile.lastUpdated = now
+  all[languageId] = profile
+  saveAllStats(all)
+  return all
 }

@@ -11,11 +11,13 @@ import {
   generateAdaptiveLesson,
   generateNextLesson,
   generateLessonSequence,
+  selectAdaptiveConceptPlan,
 } from './lessonEngine.js'
 import { getLearnerProfile, getSkillProficiencies, TOPIC_CATEGORIES } from './learnerModel.js'
 import { generateAssessmentSuite } from './exercisePool.js'
 import { getLocalizedTopicName } from '../data/translations.js'
 import { getCurriculumObjectiveByTopic, getCurriculumPath } from '../data/curriculum.js'
+import { isScriptLanguage, isScriptTopic } from '../data/scriptLessons.js'
 
 
 const API_BASE = '/api'
@@ -26,18 +28,28 @@ const API_BASE = '/api'
  * not a shortened static seed lesson.
  */
 export function getLessonLibrary({ languageId, siteLanguage = 'en' }) {
-  const totalObjectives = getCurriculumPath(languageId).length
-  return TOPIC_CATEGORIES.map((topic) => {
-    const objective = getCurriculumObjectiveByTopic(topic.id)
+  const path = getCurriculumPath(languageId)
+  const totalObjectives = path.length
+  return path.map((objective) => {
+    const topic = TOPIC_CATEGORIES.find((t) => t.id === objective.topicId) || { id: objective.topicId, name: objective.topicId, icon: '📚' }
+    const diffScore = objective.difficultyTier === 'advanced' ? 4
+      : objective.difficultyTier === 'intermediate' ? 3
+        : objective.difficultyTier === 'script' ? 1
+          : 2
     return {
-      id: `${languageId}-adaptive-${topic.id}`,
-      topicId: topic.id,
-      title: getLocalizedTopicName(topic.id, siteLanguage) || topic.name,
+      id: objective.lessonId,
+      topicId: objective.topicId,
+      title: getLocalizedTopicName(objective.topicId, siteLanguage) || topic.name,
+      icon: topic.icon,
       targetLanguageId: languageId,
       questionCount: 15,
-      difficulty: 3,
+      difficulty: diffScore,
+      difficultyTier: objective.difficultyTier || (objective.isScriptObjective ? 'script' : 'beginner'),
+      isScriptLesson: Boolean(objective.isScriptObjective),
+      stageId: objective.stageId,
+      level: objective.level,
       curriculumObjective: objective,
-      curriculumPosition: objective?.order || null,
+      curriculumPosition: objective.order,
       curriculumTotal: totalObjectives,
     }
   })
@@ -65,30 +77,33 @@ export async function fetchNextAdaptiveLesson({
   level = 'beginner',
   goal = 'conversation',
 }) {
-  // 1. Try server
+  // Resolve the learner's authoritative concept plan (respects script-first prerequisites & infinite mode)
+  const profile = getLearnerProfile(languageId)
+  const conceptPlan = selectAdaptiveConceptPlan(profile, topicId)
+  const resolvedTopicId = conceptPlan?.topicId || topicId
+
+  // Authoritative Client-Side Adaptive Engine: guarantees 15 non-repeating, freshly
+  // randomized exercises, anti-recent-session memory, and Beginner/Intermediate/Advanced tiers.
   try {
+    return generateAdaptiveLesson({
+      langId: languageId,
+      preferredLang,
+      topicId: resolvedTopicId,
+      level,
+      goal,
+    })
+  } catch {
+    // Fallback to backend API if local generation ever fails
     const params = new URLSearchParams({
       languageId,
       goal,
       level,
       preferredLanguage: preferredLang,
       preferredLang,
-      ...(topicId ? { topicId } : {}),
+      ...(resolvedTopicId ? { topicId: resolvedTopicId } : {}),
     })
-    const data = await apiFetch(`/lessons/adaptive?${params}`)
-    if (data && data.exercises && data.exercises.length > 0) return data
-  } catch {
-    // fall through
+    return apiFetch(`/lessons/adaptive?${params}`)
   }
-
-  // 2. Client-side Adaptive Engine (Authoritative offline/local)
-  return generateAdaptiveLesson({
-    langId: languageId,
-    preferredLang,
-    topicId,
-    level,
-    goal,
-  })
 }
 
 /**
@@ -126,6 +141,19 @@ export async function fetchLessonById({
 }) {
   if (!lessonId) {
     return fetchNextAdaptiveLesson({ languageId, preferredLang: preferredLangId, level, goal })
+  }
+
+  // Match replay session pattern: adaptive_{lang}_{topic}_{timestamp}
+  const replayMatch = lessonId.match(/^adaptive_(\w+)_([a-zA-Z0-9_]+)_\d+$/)
+  if (replayMatch) {
+    const topicId = replayMatch[2]
+    return generateAdaptiveLesson({
+      langId: languageId,
+      preferredLang: preferredLangId,
+      topicId,
+      level,
+      goal,
+    })
   }
 
   // Match adaptive session pattern: {lang}-adaptive-{topic}(?:-{timestamp})?
@@ -187,7 +215,7 @@ export async function generatePersonalizedPlan({
     if (data && data.focusAreas) return data
   } catch {}
 
-  return generateLocalPlan({ goal, assessmentScore, dailyGoal })
+  return generateLocalPlan({ languageId, goal, assessmentScore, dailyGoal })
 }
 
 /**
@@ -218,7 +246,7 @@ export async function fetchAssessmentQuestions(
 }
 
 // ── Local plan fallback ────────────────────────────────────────────────────────
-function generateLocalPlan({ goal, assessmentScore, dailyGoal }) {
+function generateLocalPlan({ languageId, goal, assessmentScore, dailyGoal }) {
   const focusMap = {
     travel:       ['Travel phrases', 'Directions & Transport', 'Restaurants', 'Accommodation'],
     conversation: ['Everyday conversation', 'Essential vocabulary', 'Listening & Speaking'],
@@ -240,12 +268,19 @@ function generateLocalPlan({ goal, assessmentScore, dailyGoal }) {
       ? 'Intermediate'
       : 'Advanced'
 
+  const baseFocus = focusMap[goal] || focusMap.conversation
+  const needsScriptFirst = isScriptLanguage(languageId) && (startingLevel === 'Beginner' || startingLevel === 'Elementary')
+  const focusAreas = needsScriptFirst
+    ? ['Script & Letter Sounds', 'First Small Words', ...baseFocus]
+    : baseFocus
+
   return {
     startingLevel,
     goal: goal ? goal.charAt(0).toUpperCase() + goal.slice(1) : 'Conversation',
     dailyPractice: `${dailyGoal || 10} min`,
-    focusAreas: focusMap[goal] || focusMap.conversation,
-    recommendedFirstLesson: 'Greetings & Introductions',
+    focusAreas,
+    recommendedFirstLesson: needsScriptFirst ? 'Script: Vowels & Sounds' : 'Greetings & Introductions',
+    scriptFirstRecommended: needsScriptFirst,
     generatedAt: new Date().toISOString(),
   }
 }
