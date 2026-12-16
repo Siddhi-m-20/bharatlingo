@@ -129,22 +129,32 @@ export function aggregateAdminMetrics(profiles = []) {
     targetLangCounts[learningLang] = (targetLangCounts[learningLang] || 0) + 1
     interfaceLangCounts[preferredLang] = (interfaceLangCounts[preferredLang] || 0) + 1
 
-    // Completed lessons count
-    let completedCount = 0
-    if (Array.isArray(p.completed_lessons)) {
-      completedCount = p.completed_lessons.length
-    } else if (Array.isArray(p.completedLessons)) {
-      completedCount = p.completedLessons.length
+    // Completed lessons count (deduplicated union across top-level and language_progress)
+    const completedLessonSet = new Set([
+      ...(Array.isArray(p.completed_lessons) ? p.completed_lessons : []),
+      ...(Array.isArray(p.completedLessons) ? p.completedLessons : []),
+    ])
+    const langProgressObj = p.language_progress || p.languageProgress || {}
+    if (langProgressObj && typeof langProgressObj === 'object') {
+      Object.values(langProgressObj).forEach((entry) => {
+        if (Array.isArray(entry?.completedLessons)) {
+          entry.completedLessons.forEach((id) => completedLessonSet.add(id))
+        }
+        if (Array.isArray(entry?.completed_lessons)) {
+          entry.completed_lessons.forEach((id) => completedLessonSet.add(id))
+        }
+      })
     }
+    const completedCount = completedLessonSet.size
     totalLessonsCompleted += completedCount
 
-    // Exercises completed from learner stats
+    // Exercises completed from learner stats (supports both totalExercises and learnerModel's totalAttempts)
     let userExercises = 0
     const statsObj = p.learner_stats || p.learnerStats || {}
-    if (typeof statsObj === 'object') {
+    if (statsObj && typeof statsObj === 'object') {
       Object.values(statsObj).forEach((langStat) => {
         if (langStat && typeof langStat === 'object') {
-          userExercises += Number(langStat.totalExercises) || 0
+          userExercises += Number(langStat.totalExercises ?? langStat.totalAttempts) || 0
         }
       })
     }

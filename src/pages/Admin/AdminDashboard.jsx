@@ -292,8 +292,9 @@ export default function AdminDashboard() {
                       {targetLangAnalytics.map((lang) => (
                         <div key={lang.id} className="space-y-1">
                           <div className="flex justify-between text-xs">
-                            <span className="font-medium text-gray-200">
-                              {lang.flag} {lang.name} ({lang.nativeName})
+                            <span className="inline-flex items-center gap-1.5 font-medium text-gray-200">
+                              <LanguageFlag languageId={lang.id} size={16} />
+                              <span>{lang.name} ({lang.nativeName})</span>
                             </span>
                             <span className="text-gray-400">
                               {lang.enrollmentCount} {lang.enrollmentCount === 1 ? 'learner' : 'learners'} ({lang.percentage}%)
@@ -384,7 +385,7 @@ export default function AdminDashboard() {
                       <option value="all">All Languages</option>
                       {languages.map((l) => (
                         <option key={l.id} value={l.id}>
-                          {l.flag} {l.name}
+                          {l.name} ({l.nativeName})
                         </option>
                       ))}
                     </select>
@@ -568,8 +569,9 @@ export default function AdminDashboard() {
                       {targetLangAnalytics.map((lang) => (
                         <div key={lang.id} className="space-y-1.5">
                           <div className="flex justify-between text-xs">
-                            <span className="font-medium text-gray-200">
-                              {lang.flag} {lang.name} ({lang.nativeName})
+                            <span className="inline-flex items-center gap-1.5 font-medium text-gray-200">
+                              <LanguageFlag languageId={lang.id} size={16} />
+                              <span>{lang.name} ({lang.nativeName})</span>
                             </span>
                             <span className="font-mono text-gray-300">
                               {lang.enrollmentCount} learners ({lang.percentage}%)
@@ -599,8 +601,9 @@ export default function AdminDashboard() {
                       {interfaceLangAnalytics.map((lang) => (
                         <div key={lang.id} className="space-y-1.5">
                           <div className="flex justify-between text-xs">
-                            <span className="font-medium text-gray-200">
-                              {lang.flag} {lang.name} ({lang.nativeName})
+                            <span className="inline-flex items-center gap-1.5 font-medium text-gray-200">
+                              <LanguageFlag languageId={lang.id} size={16} />
+                              <span>{lang.name} ({lang.nativeName})</span>
                             </span>
                             <span className="font-mono text-gray-300">
                               {lang.count} users ({lang.percentage}%)

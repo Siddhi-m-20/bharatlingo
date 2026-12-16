@@ -110,6 +110,34 @@ test('Admin Metrics Aggregation: Aggregates real learner metrics and language sc
   assert.equal(result.interfaceLanguageDistribution.ta, 1)
 })
 
+test('Admin Metrics Aggregation: Counts learnerModel totalAttempts and language_progress lessons accurately', () => {
+  const realShapeProfiles = [
+    {
+      id: 'usr-real-1',
+      name: 'Siddhi',
+      email: 'siddhi@example.com',
+      preferred_language: 'en',
+      learning_language: 'hi',
+      xp: 180,
+      streak: 3,
+      completed_lessons: ['hi-1'],
+      language_progress: {
+        hi: { completedLessons: ['hi-1', 'hi-2'] },
+        mr: { completedLessons: ['mr-1'] },
+      },
+      learner_stats: {
+        hi: { totalAttempts: 18, totalCorrect: 15 },
+        mr: { totalAttempts: 7, totalCorrect: 6 },
+      },
+      created_at: new Date().toISOString(),
+    },
+  ]
+
+  const result = aggregateAdminMetrics(realShapeProfiles)
+  assert.equal(result.totalLessonsCompleted, 3, 'Deduplicated union of completed_lessons + language_progress')
+  assert.equal(result.totalExercisesCompleted, 25, 'Counts totalAttempts from learnerModel (18 + 7)')
+})
+
 test('Content Health Audit: Accurately audits curriculum, alphabets, and authentic strokes', () => {
   const healthReports = auditContentHealth()
 
