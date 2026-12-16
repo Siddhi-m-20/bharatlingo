@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../services/auth'
+import { useTheme } from '../../services/themeContext'
 import {
   fetchAllUserProfiles,
   aggregateAdminMetrics,
@@ -40,6 +41,7 @@ import './AdminDashboard.css'
 
 export default function AdminDashboard() {
   const { user } = useAuth()
+  const { t } = useTheme()
   const [activeTab, setActiveTab] = useState('overview')
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)

@@ -46,6 +46,10 @@ export function hasUserCompletedAssessment(user) {
 // Helper: Determine next route for authenticated user
 export function getNextAuthRedirect(user, requestedPath = null) {
   if (!user) return '/login'
+  // 0. Admin route explicitly requested -> allow direct entry without forcing learner onboarding
+  if (requestedPath === '/admin') {
+    return '/admin'
+  }
   // 1. If onboarding is incomplete, must go to onboarding
   if (!hasUserCompletedOnboarding(user)) {
     return '/onboarding'

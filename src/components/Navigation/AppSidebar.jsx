@@ -17,9 +17,11 @@ import {
   MoreHorizontal,
   X,
   ChevronRight,
+  ShieldCheck,
 } from 'lucide-react'
 import BharatLingoLogo from '../Logo/BharatLingoLogo'
 import { useAuth } from '../../services/auth'
+import { checkIsAdmin } from '../../services/adminService'
 import { getLanguageById } from '../../data/languages'
 import { useTheme } from '../../services/themeContext'
 
@@ -31,6 +33,8 @@ export default function AppSidebar() {
   const [showMoreMenu, setShowMoreMenu] = useState(false)
 
   const learningLang = getLanguageById(user?.learningLanguage) || { name: 'Hindi' }
+
+  const isAdmin = checkIsAdmin(user)
 
   const navItems = [
     { to: '/dashboard', label: t('learn') || 'LEARN', icon: Home },
@@ -45,6 +49,7 @@ export default function AppSidebar() {
     { to: '/leaderboard', label: t('leaderboard') || 'LEADERBOARDS', icon: Trophy },
     { to: '/profile', label: t('profile') || 'PROFILE', icon: User },
     { to: '/settings', label: t('settings') || 'SETTINGS', icon: Settings },
+    ...(isAdmin ? [{ to: '/admin', label: t('admin_console') || 'ADMIN CONSOLE', icon: ShieldCheck }] : []),
   ]
 
   // Primary routes on bottom mobile bar
@@ -61,6 +66,7 @@ export default function AppSidebar() {
     { to: '/leaderboard', label: t('leaderboard'), icon: Trophy, desc: t('nav_leaderboard_desc') },
     { to: '/profile', label: t('profile'), icon: User, desc: t('nav_profile_desc') },
     { to: '/settings', label: t('settings'), icon: Settings, desc: t('nav_settings_desc') },
+    ...(isAdmin ? [{ to: '/admin', label: t('admin_console') || 'Admin Console', icon: ShieldCheck, desc: t('admin_desc') || 'System telemetry & learner management' }] : []),
   ]
 
   return (

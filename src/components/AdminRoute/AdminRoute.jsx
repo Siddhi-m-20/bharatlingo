@@ -1,11 +1,12 @@
 import React from 'react'
-import { Navigate, Link } from 'react-router-dom'
+import { Navigate, Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../services/auth'
 import { checkIsAdmin } from '../../services/adminService'
 import { ShieldAlert, ArrowLeft, Lock } from 'lucide-react'
 
 export default function AdminRoute({ children }) {
   const { user, loading } = useAuth()
+  const location = useLocation()
 
   if (loading) {
     return (
@@ -16,7 +17,7 @@ export default function AdminRoute({ children }) {
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />
+    return <Navigate to="/login" state={{ from: location }} replace />
   }
 
   const isAdmin = checkIsAdmin(user)
