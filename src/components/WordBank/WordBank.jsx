@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useTheme } from '../../services/themeContext'
 import Button from '../Button'
+import { getPronunciationForText } from '../../utils/indicTransliterator'
 
 export default function WordBank({
   prompt,
@@ -11,6 +12,9 @@ export default function WordBank({
   disabled = false,
   showResult = false,
   isCorrect = false,
+  languageId = 'hi',
+  showPronunciation = true,
+  vocabPronMap = null,
 }) {
   const { t } = useTheme()
   const [selectedWords, setSelectedWords] = useState([])
@@ -49,36 +53,44 @@ export default function WordBank({
           </p>
         )}
         <AnimatePresence>
-          {selectedWords.map((item) => (
-            <motion.button
-              key={item.id}
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.8, opacity: 0 }}
-              onClick={() => handleRemoveWord(item)}
-              disabled={disabled || showResult}
-              className="px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/70 border-2 border-[#0B8F62] dark:border-emerald-400 text-emerald-950 dark:text-emerald-100 font-bold rounded-xl shadow-sm hover:bg-emerald-100 dark:hover:bg-emerald-900/80 transition-colors"
-            >
-              {item.word}
-            </motion.button>
-          ))}
+          {selectedWords.map((item) => {
+            const pron = showPronunciation ? getPronunciationForText(item.word, languageId, vocabPronMap) : ''
+            return (
+              <motion.button
+                key={item.id}
+                initial={{ scale: 0.8, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.8, opacity: 0 }}
+                onClick={() => handleRemoveWord(item)}
+                disabled={disabled || showResult}
+                className="px-4 py-2 bg-emerald-50 dark:bg-emerald-950/70 border-2 border-[#0B8F62] dark:border-emerald-400 text-emerald-950 dark:text-emerald-100 font-bold rounded-xl shadow-sm hover:bg-emerald-100 dark:hover:bg-emerald-900/80 transition-colors flex flex-col items-center leading-tight"
+              >
+                <span>{item.word}</span>
+                {pron && <span className="text-[10px] font-semibold text-[#0B8F62] dark:text-emerald-300 mt-0.5">{pron}</span>}
+              </motion.button>
+            )
+          })}
         </AnimatePresence>
       </div>
 
       {/* Available Word Tiles */}
       <div className="flex flex-wrap gap-2.5 justify-center py-2">
-        {availableWords.map((item) => (
-          <motion.button
-            key={item.id}
-            onClick={() => handleSelectWord(item)}
-            disabled={disabled || showResult}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            className="px-4 py-2.5 bg-white dark:bg-slate-800 border-2 border-[#E8E6E0] dark:border-slate-700 hover:border-[#0B8F62] dark:hover:border-emerald-400 text-[#25231F] dark:text-slate-100 font-medium rounded-xl shadow-sm hover:shadow transition-all"
-          >
-            {item.word}
-          </motion.button>
-        ))}
+        {availableWords.map((item) => {
+          const pron = showPronunciation ? getPronunciationForText(item.word, languageId, vocabPronMap) : ''
+          return (
+            <motion.button
+              key={item.id}
+              onClick={() => handleSelectWord(item)}
+              disabled={disabled || showResult}
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              className="px-4 py-2 bg-white dark:bg-slate-800 border-2 border-[#E8E6E0] dark:border-slate-700 hover:border-[#0B8F62] dark:hover:border-emerald-400 text-[#25231F] dark:text-slate-100 font-semibold rounded-xl shadow-sm hover:shadow transition-all flex flex-col items-center leading-tight"
+            >
+              <span>{item.word}</span>
+              {pron && <span className="text-[10px] font-semibold text-[#0B8F62] dark:text-emerald-300 mt-0.5">{pron}</span>}
+            </motion.button>
+          )
+        })}
       </div>
 
       {/* Action Button */}

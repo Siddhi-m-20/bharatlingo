@@ -540,11 +540,11 @@ export function generateAdaptiveLesson({
     ]
     medium = medPool.slice(0, 5 - selectedReview.length)
   } else if (resolvedTier === 'intermediate') {
-    // Intermediate (A2–B1): Balanced recall, speaking, grammar cloze, listening
+    // Intermediate (A2–B1): Start with Audio-First Recognition (never a cold "What does X mean?" ambush)
     easy = [
-      withTier(createWordToMeaningMCQ(easyWords[0], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
-      withTier(createMeaningToWordMCQ(easyWords[1], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
-      withTier(createListeningExercise(easyWords[2], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
+      withTier({ ...createListeningExercise(easyWords[0], allMergedVocab, langId, preferredLang, targetLangName), isNewWord: true }, 1, 'easy'),
+      withTier({ ...createMeaningToWordMCQ(easyWords[1], allMergedVocab, langId, preferredLang, targetLangName), isNewWord: true }, 1, 'easy'),
+      withTier(createWordToMeaningMCQ(easyWords[2], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
       withTier(createMeaningToWordMCQ(easyWords[3], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
       withTier(createWordToMeaningMCQ(easyWords[4], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
     ]
@@ -558,13 +558,13 @@ export function generateAdaptiveLesson({
     ]
     medium = medPool.slice(0, 5 - selectedReview.length)
   } else {
-    // Beginner (A0–A1): Gentle visual/audio ramp into speaking, matching & short sentences
+    // Beginner (A0–A1): Duolingo flow — start with Listening + Guided Recognition with pronunciation & hints
     easy = [
-      withTier(createWordToMeaningMCQ(easyWords[0], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
-      withTier(createMeaningToWordMCQ(easyWords[1], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
-      withTier(createWordToMeaningMCQ(easyWords[2], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
-      withTier(createListeningExercise(easyWords[3], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
-      withTier(createMeaningToWordMCQ(easyWords[4], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
+      withTier({ ...createListeningExercise(easyWords[0], allMergedVocab, langId, preferredLang, targetLangName), isNewWord: true }, 1, 'easy'),
+      withTier({ ...createMeaningToWordMCQ(easyWords[1], allMergedVocab, langId, preferredLang, targetLangName), isNewWord: true }, 1, 'easy'),
+      withTier({ ...createWordToMeaningMCQ(easyWords[2], allMergedVocab, langId, preferredLang, targetLangName), isNewWord: true }, 1, 'easy'),
+      withTier(createMeaningToWordMCQ(easyWords[3], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
+      withTier(createWordToMeaningMCQ(easyWords[4], allMergedVocab, langId, preferredLang, targetLangName), 1, 'easy'),
     ]
 
     const medPool = [

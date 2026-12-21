@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../../services/auth'
 import { useTheme } from '../../services/themeContext'
@@ -6,6 +6,13 @@ import { useProgress } from '../../services/progress'
 import { alphabetDataByLanguage } from '../../data/alphabets'
 import { getLanguageById } from '../../data/languages'
 import { AudioService } from '../../services/audio/AudioService'
+import {
+  getCharacterMasteryMap,
+  recordCharacterAttempt,
+  getWeakCharacters,
+  computeCharScore,
+} from '../../services/scriptMasteryService'
+import { getLookalikeChars } from '../../data/scriptLessons'
 import TopNavbar from '../../components/Navigation/TopNavbar'
 import AppSidebar from '../../components/Navigation/AppSidebar'
 import RightSidebar from '../../components/RightSidebar/RightSidebar'
@@ -21,6 +28,7 @@ import {
   PenTool,
   ChevronLeft,
   ChevronRight,
+  Target,
 } from 'lucide-react'
 
 export default function Alphabet() {
@@ -52,6 +60,34 @@ export default function Alphabet() {
   const [quizOptions, setQuizOptions] = useState([])
   const [quizFeedback, setQuizFeedback] = useState(null)
   const [score, setScore] = useState(0)
+  const [weakDrillMode, setWeakDrillMode] = useState(false)
+  const [charMasteryMap, setCharMasteryMap] = useState(() => getCharacterMasteryMap(currentLang))
+
+  // Refresh mastery when target language switches
+  useEffect(() => {
+    setCharMasteryMap(getCharacterMasteryMap(currentLang))
+    try {
+      const stored = localStorage.getItem(`bl_writing_mastered_${currentLang}`)
+      setMasteredLetters(stored ? JSON.parse(stored) : [])
+    } catch {
+      setMasteredLetters([])
+    }
+    setQuizItem(null)
+    setWeakDrillMode(false)
+  }, [currentLang])
+
+  const allScriptChars = useMemo(
+    () => [...(scriptData.vowels || []), ...(scriptData.consonants || [])],
+    [scriptData]
+  )
+  const weakChars = useMemo(
+    () => getWeakCharacters(currentLang, allScriptChars, 8),
+    [currentLang, allScriptChars, charMasteryMap]
+  )
+  const overallMasteredCount = useMemo(
+    () => allScriptChars.filter((item) => computeCharScore(charMasteryMap[item.char]) >= 80).length,
+    [allScriptChars, charMasteryMap]
+  )
 
   const writingList = writingCategory === 'vowels' ? scriptData.vowels || [] : scriptData.consonants || []
   const currentWritingChar = writingList[writingIndex] || writingList[0] || { char: 'अ', roman: 'a', example: 'अनार' }
@@ -61,15 +97,20 @@ export default function Alphabet() {
     AudioService.speak(char, currentLang)
   }
 
-  const startNewQuizQuestion = () => {
-    const allChars = [...(scriptData.vowels || []), ...(scriptData.consonants || [])]
+  const startNewQuizQuestion = (focusWeak = weakDrillMode) => {
+    const allChars = allScriptChars
     if (allChars.length === 0) return
 
-    const correct = allChars[Math.floor(Math.random() * allChars.length)]
-    const distractors = allChars
-      .filter((c) => c.char !== correct.char)
+    const candidatePool = focusWeak && weakChars.length > 0 ? weakChars : allChars
+    const correct = candidatePool[Math.floor(Math.random() * candidatePool.length)]
+
+    // Prioritize visually confusable look-alike distractors first
+    const lookalikeSet = new Set(getLookalikeChars(currentLang, correct.char))
+    const lookalikeDistractors = allChars.filter((c) => c.char !== correct.char && lookalikeSet.has(c.char))
+    const otherDistractors = allChars
+      .filter((c) => c.char !== correct.char && !lookalikeSet.has(c.char))
       .sort(() => Math.random() - 0.5)
-      .slice(0, 3)
+    const distractors = [...lookalikeDistractors, ...otherDistractors].slice(0, 3)
 
     const options = [correct, ...distractors].sort(() => Math.random() - 0.5)
 
@@ -80,10 +121,20 @@ export default function Alphabet() {
     playCharAudio(correct.char)
   }
 
+  const handleStartWeakDrill = () => {
+    setWeakDrillMode(true)
+    setActiveTab('practice')
+    startNewQuizQuestion(true)
+  }
+
   const handleQuizAnswer = (option) => {
     if (quizFeedback !== null) return
 
-    if (option.char === quizItem.char) {
+    const isCorrect = option.char === quizItem.char
+    recordCharacterAttempt(currentLang, quizItem.char, { isCorrect })
+    setCharMasteryMap(getCharacterMasteryMap(currentLang))
+
+    if (isCorrect) {
       setQuizFeedback('correct')
       setScore((s) => s + 1)
       addXP(10)
@@ -97,12 +148,16 @@ export default function Alphabet() {
 
   const handleTabChange = (tab) => {
     setActiveTab(tab)
-    if (tab === 'practice' && !quizItem) {
-      startNewQuizQuestion()
+    if (tab === 'practice') {
+      if (!quizItem) startNewQuizQuestion(weakDrillMode)
+    } else {
+      setWeakDrillMode(false)
     }
   }
 
   const handleMasteredLetter = (char) => {
+    recordCharacterAttempt(currentLang, char, { isCorrect: true, traced: true })
+    setCharMasteryMap(getCharacterMasteryMap(currentLang))
     if (!masteredLetters.includes(char)) {
       const updated = [...masteredLetters, char]
       setMasteredLetters(updated)
@@ -384,7 +439,7 @@ export default function Alphabet() {
                       {t('word_example_label')} <span className="text-emerald-600 dark:text-emerald-400 font-black">{quizItem.example}</span> ({quizItem.roman})
                     </div>
                     <button
-                      onClick={startNewQuizQuestion}
+                      onClick={() => startNewQuizQuestion(weakDrillMode)}
                       className="px-6 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold text-sm shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer"
                     >
                       {t('next_letter')}
@@ -396,42 +451,99 @@ export default function Alphabet() {
           </div>
         )}
 
-        {/* ── TAB 3 & 4: VOWELS / CONSONANTS GRID ── */}
+        {/* ── TAB 3 & 4: VOWELS / CONSONANTS VISUAL REFERENCE CHART WITH PROGRESS BARS ── */}
         {(activeTab === 'vowels' || activeTab === 'consonants') && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-            {(activeTab === 'vowels' ? scriptData.vowels : scriptData.consonants)?.map((item, idx) => (
-              <div
-                key={idx}
-                onClick={() => {
-                  setSelectedChar(item)
-                  playCharAudio(item.char)
-                }}
-                className="group relative rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 shadow-sm hover:shadow-xl hover:border-emerald-400 dark:hover:border-emerald-500 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col items-center justify-between"
-              >
-                <div className="w-full flex items-center justify-between text-slate-400 mb-2">
-                  <span className="text-[11px] font-mono uppercase font-bold text-emerald-600 dark:text-emerald-400">
-                    /{item.roman}/
+          <div className="space-y-4">
+            {/* Script Mastery Summary + Self-Drill Weak Spots CTA */}
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                    {t('character_mastery_progress') || 'Character Mastery'}
                   </span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
+                  <span className="text-xs font-black px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-[#0B8F62] dark:text-emerald-300">
+                    {overallMasteredCount} / {allScriptChars.length}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {t('tap_character_chart_hint') || 'Tap any character to hear its sound. Progress bars update from lessons, tracing, and quizzes.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleStartWeakDrill}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white font-black text-xs shadow-sm hover:opacity-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Target size={14} />
+                <span>{t('drill_weak_characters') || 'Drill Weak Characters'} ({weakChars.length})</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+              {(activeTab === 'vowels' ? scriptData.vowels : scriptData.consonants)?.map((item, idx) => {
+                const charScore = computeCharScore(charMasteryMap[item.char])
+                const isMastered = charScore >= 80
+                return (
+                  <div
+                    key={idx}
+                    onClick={() => {
+                      setSelectedChar(item)
                       playCharAudio(item.char)
                     }}
-                    className="p-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:scale-110 transition-all"
+                    className={`group relative rounded-3xl bg-white dark:bg-slate-900 border p-5 shadow-sm hover:shadow-xl hover:border-emerald-400 dark:hover:border-emerald-500 transition-all duration-300 transform hover:-translate-y-1 cursor-pointer flex flex-col items-center justify-between ${
+                      isMastered
+                        ? 'border-emerald-400/70 dark:border-emerald-600/70'
+                        : 'border-slate-200 dark:border-slate-800'
+                    }`}
                   >
-                    <Volume2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                    <div className="w-full flex items-center justify-between text-slate-400 mb-2">
+                      <span className="text-[11px] font-mono uppercase font-bold text-emerald-600 dark:text-emerald-400">
+                        /{item.roman}/
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {isMastered && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#0B8F62]" />
+                        )}
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            playCharAudio(item.char)
+                          }}
+                          className="p-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:scale-110 transition-all"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
 
-                <div className="text-4xl md:text-5xl font-black text-slate-900 dark:text-white my-2 group-hover:scale-110 transition-transform">
-                  {item.char}
-                </div>
+                    <div className="text-4xl md:text-5xl font-black text-slate-900 dark:text-white my-2 group-hover:scale-110 transition-transform">
+                      {item.char}
+                    </div>
 
-                <div className="text-center w-full pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  {item.example}
-                </div>
-              </div>
-            ))}
+                    <div className="text-center w-full pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {item.example}
+                      </div>
+                      {/* Per-character mastery progress bar */}
+                      <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden" title={`${charScore}%`}>
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            charScore >= 80
+                              ? 'bg-[#0B8F62]'
+                              : charScore >= 40
+                                ? 'bg-amber-400'
+                                : charScore > 0
+                                  ? 'bg-rose-400'
+                                  : 'bg-transparent'
+                          }`}
+                          style={{ width: `${charScore}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           </div>
         )}
       </div>

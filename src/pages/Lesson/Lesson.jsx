@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../services/auth'
@@ -20,12 +20,21 @@ import CelebrationModal from '../../components/CelebrationModal/CelebrationModal
 import { audioFX } from '../../utils/audioFX'
 import SentenceOrderExercise from '../../components/SentenceOrderExercise/SentenceOrderExercise'
 import ReadingExercise from '../../components/ReadingExercise/ReadingExercise'
+import SyllableAssemblyExercise from '../../components/SyllableAssemblyExercise/SyllableAssemblyExercise'
+import LetterWritingCanvas from '../../components/WritingPad/LetterWritingCanvas'
 import { digitToLanguageWord, sanitizeLanguageOptions, getPromptText, getLocalizedTopicName } from '../../data/translations.js'
 import { localizeLesson, translateMeaning } from '../../data/lessons/index'
-import { Sparkles, Crown, Brain, Lightbulb, RotateCcw } from 'lucide-react'
+import { Sparkles, Crown, Brain, Lightbulb, RotateCcw, BookOpen, ArrowRight, Eye, PenTool } from 'lucide-react'
 import { triggerConfetti } from '../../utils/confetti'
 import { ttsService } from '../../services/audio/AudioService'
 import { useTheme } from '../../services/themeContext'
+import { recordCharacterAttempt } from '../../services/scriptMasteryService'
+import { recordLessonAbandonment } from '../../services/learningOutcomes'
+import {
+  buildVocabPronunciationMap,
+  getPronunciationForText,
+  hasIndicScript,
+} from '../../utils/indicTransliterator'
 import {
   createLessonQueueState,
   getActiveExercise,
@@ -64,6 +73,23 @@ export default function Lesson() {
   const [perfectLesson, setPerfectLesson] = useState(true)
   const [streakResult, setStreakResult] = useState({ increased: false, newStreak: 1 })
   const [totalXPEarned, setTotalXPEarned] = useState(0)
+  const [showPronunciation, setShowPronunciation] = useState(true)
+  const [showWordIntro, setShowWordIntro] = useState(false)
+
+  const vocabPronMap = useMemo(() => buildVocabPronunciationMap(lesson), [lesson])
+  const introWords = useMemo(() => {
+    if (!lesson || lesson.isScriptLesson) return []
+    const seen = new Set()
+    const list = []
+    for (const v of lesson.vocabulary || []) {
+      if (v?.word && !seen.has(v.word)) {
+        seen.add(v.word)
+        list.push(v)
+      }
+      if (list.length >= 5) break
+    }
+    return list
+  }, [lesson])
 
   const activeExercise = getActiveExercise(queueState)
   const isMistakeReviewMode = Boolean(queueState?.isMistakeReviewMode)
@@ -117,6 +143,15 @@ if (cancelled) return
       setLesson(finalLesson)
       setQueueState(createLessonQueueState(finalLesson?.exercises || []))
       setLastQueueOutcome({ queuedForMistakeReview: false, reQueuedAgain: false, mistakeFixed: false })
+      setShowWordIntro(Boolean(!finalLesson?.isScriptLesson && Array.isArray(finalLesson?.vocabulary) && finalLesson.vocabulary.length > 0))
+      // Mastery-aware transliteration scaffolding: ON by default in Script & Beginner lessons,
+      // auto-fades OFF in Intermediate/Advanced so learners transition to native script (1-tap Aa toggle remains available).
+      const shouldShowPronByDefault =
+        Boolean(finalLesson?.isScriptLesson) ||
+        finalLesson?.difficultyTier === 'beginner' ||
+        finalLesson?.level === 'beginner' ||
+        (!finalLesson?.difficultyTier && !finalLesson?.level)
+      setShowPronunciation(shouldShowPronByDefault)
       setAnswers([])
       setSelectedAnswer('')
       setCurrentExplanation(null)
@@ -182,6 +217,17 @@ if (cancelled) return
     if (!submissionHandled) {
       const learnerStats = recordExerciseAttempt(user.learningLanguage, currentExerciseData, isCorrect, { timeSpentMs })
       if (user?.id && learnerStats) persistLearnerStats(user.id, learnerStats)
+    }
+
+    // Track per-character mastery for Script Foundation exercises so the Alphabet reference grid shows live progress
+    if (currentExerciseData?.isScriptExercise && !skipped && user?.learningLanguage) {
+      const charTarget = currentExerciseData.word || currentExerciseData.targetWord
+      if (charTarget && charTarget.length <= 4) {
+        recordCharacterAttempt(user.learningLanguage, charTarget, {
+          isCorrect,
+          traced: currentExerciseData.type === 'stroke-tracing' && isCorrect,
+        })
+      }
     }
 
     setCurrentExplanation(explanation)
@@ -405,6 +451,8 @@ if (cancelled) return
             sentence={exercise.sentence}
             correctAnswer={exercise.correctAnswer}
             languageId={user?.learningLanguage || 'hi'}
+            showPronunciation={showPronunciation}
+            vocabPronMap={vocabPronMap}
             onSubmit={handleAnswer}
             disabled={showResult}
             showResult={showResult}
@@ -421,6 +469,8 @@ if (cancelled) return
             options={exercise.options}
             correctAnswer={exercise.correctAnswer}
             languageId={user?.learningLanguage || 'hi'}
+            showPronunciation={showPronunciation}
+            vocabPronMap={vocabPronMap}
             onSubmit={handleAnswer}
             disabled={showResult}
             showResult={showResult}
@@ -475,6 +525,12 @@ if (cancelled) return
 
                   {card.mode === 'sound-prompt' && (
                     <>
+                      {card.isVisualDiscrimination && (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                          <Eye size={12} />
+                          <span>{t('visual_discrimination_badge') || 'Visual Discrimination'}</span>
+                        </span>
+                      )}
                       <div className="px-5 py-2.5 rounded-2xl bg-[#0B8F62]/10 dark:bg-emerald-950/50 border border-[#0B8F62]/25 text-3xl md:text-4xl font-black text-[#0B8F62] dark:text-emerald-300">
                         “{card.sound}”
                       </div>
@@ -506,6 +562,11 @@ if (cancelled) return
                       <div className="text-4xl md:text-5xl font-black text-[#25231F] dark:text-white tracking-wide">
                         {card.word}
                       </div>
+                      {showPronunciation && (card.pronunciation || getPronunciationForText(card.word, langCode, vocabPronMap)) && (
+                        <div className="text-sm font-bold text-[#0B8F62] dark:text-emerald-300">
+                          {card.pronunciation || getPronunciationForText(card.word, langCode, vocabPronMap)}
+                        </div>
+                      )}
                       {Array.isArray(card.parts) && card.parts.length > 0 && (
                         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                           {card.parts.map((part, pIdx) => (
@@ -543,13 +604,20 @@ if (cancelled) return
               <div className="grid grid-cols-2 gap-3">
                 {scriptOptions.map((option, index) => {
                   const isMatch = option === exercise.correctAnswer
+                  const showScriptOptionPron =
+                    showPronunciation &&
+                    card?.mode === 'meaning-prompt' &&
+                    hasIndicScript(option)
+                  const scriptOptPron = showScriptOptionPron
+                    ? getPronunciationForText(option, langCode, vocabPronMap)
+                    : ''
                   return (
                     <motion.button
                       key={index}
                       type="button"
                       className={`
                         ${isLargeScriptOptions ? 'py-5 px-4 text-center text-2xl md:text-3xl font-black' : 'p-4 text-center text-lg font-bold'}
-                        rounded-2xl border-2 transition-all
+                        rounded-2xl border-2 transition-all flex flex-col items-center justify-center gap-0.5
                         ${showResult && isMatch
                           ? 'border-[#2F9E69] bg-emerald-100 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400'
                           : selectedAnswer === option
@@ -566,6 +634,11 @@ if (cancelled) return
                       whileTap={!showResult ? { scale: 0.98 } : {}}
                     >
                       <span>{option}</span>
+                      {scriptOptPron && (
+                        <span className="text-xs font-semibold text-[#0B8F62] dark:text-emerald-300/90">
+                          {scriptOptPron}
+                        </span>
+                      )}
                     </motion.button>
                   )
                 })}
@@ -591,35 +664,146 @@ if (cancelled) return
         const targetLangObj = getLanguageById(langCode)
         const targetLangName = targetLangObj?.nativeName || targetLangObj?.name || 'target language'
 
-        let displayPrompt = exercise.prompt || ''
-        const quotedMatch = displayPrompt.match(/["'](.*?)["']/)
+        const quotedMatch = (exercise.prompt || '').match(/["'](.*?)["']/)
         const extractedWord = quotedMatch ? quotedMatch[1] : (exercise.targetWord || exercise.word || exercise.translation || '')
 
+        // Determine prompt headline, hero word, pronunciation underneath, audio text, and inline Duolingo hint
+        let actionHeadline = ''
+        let heroWord = ''
+        let heroPronunciation = ''
+        let heroAudioText = ''
+        let inlineHintAnswer = ''
+        let inlineHintPron = ''
+
         if (isTarget) {
-          // Meaning -> Target Word question: prompt word MUST be in learner's preferred language (e.g. "बहीण", never English "Sister")
+          // Preferred language meaning -> pick Target Script word
           const rawMeaning = exercise.translation || extractedWord
           const translatedSource = prefCode !== 'en' ? translateMeaning(rawMeaning, prefCode) : rawMeaning
-          displayPrompt = getPromptText('translate_to_target', prefCode, targetLangName, translatedSource)
+          actionHeadline = t('duolingo_pick_translation') || `Select the ${targetLangName} translation`
+          heroWord = translatedSource
+          heroPronunciation = ''
+          heroAudioText = exercise.correctAnswer || exercise.targetWord || ''
+          inlineHintAnswer = exercise.correctAnswer || exercise.targetWord || ''
+          inlineHintPron = exercise.pronunciation || getPronunciationForText(inlineHintAnswer, langCode, vocabPronMap)
         } else {
-          // Target Word -> Meaning question: prompt word is target script (e.g. "બહેન")
+          // Target Script word -> pick Meaning in preferred language
           const targetWord = exercise.targetWord || exercise.word || extractedWord
-          displayPrompt = getPromptText('meaning', prefCode, targetLangName, targetWord)
+          actionHeadline = t('duolingo_pick_meaning') || 'Select the correct meaning'
+          heroWord = targetWord
+          heroPronunciation = exercise.pronunciation || getPronunciationForText(targetWord, langCode, vocabPronMap)
+          heroAudioText = targetWord
+          inlineHintAnswer = translatedCorrect
+          inlineHintPron = heroPronunciation
         }
 
+        const isNewWordCard = Boolean(exercise.isNewWord || (!isMistakeReviewMode && queueState.currentIndex < 3))
+
         return (
-          <div className="space-y-4">
-            <h3 className="text-xl md:text-2xl font-semibold text-[#25231F] dark:text-white mb-6">
-              {displayPrompt}
+          <div className="space-y-5">
+            {/* Duolingo Top Tag + Clean Action Prompt */}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              {isNewWordCard ? (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">
+                  <Sparkles size={12} />
+                  <span>{t('duolingo_new_word_badge') || 'New Word'}</span>
+                </span>
+              ) : (
+                <span className="text-[11px] font-black uppercase tracking-wider text-[#0B8F62] dark:text-emerald-400">
+                  {targetLangName}
+                </span>
+              )}
+
+              {!showResult && (
+                <button
+                  type="button"
+                  onClick={() => setHintVisible((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <Lightbulb size={13} />
+                  <span>{hintVisible ? (t('duolingo_hide_hint') || 'Hide Hint') : (t('duolingo_tap_for_hint') || 'Hint & Pronunciation')}</span>
+                </button>
+              )}
+            </div>
+
+            <h3 className="text-lg md:text-xl font-extrabold text-[#25231F] dark:text-white">
+              {actionHeadline}
             </h3>
+
+            {/* Duolingo Speech-Bubble Hero Word Card with Pronunciation Underneath & Tap-to-Peek Hint */}
+            {heroWord && (
+              <div className="p-4 md:p-5 rounded-2xl bg-gradient-to-br from-[#F7F5EF] via-white to-emerald-50/40 dark:from-slate-800/80 dark:via-slate-900 dark:to-emerald-950/20 border-2 border-[#E8E6E0] dark:border-slate-700 space-y-3">
+                <div className="flex items-center justify-between gap-4 flex-wrap">
+                  <div className="flex items-center gap-3.5">
+                    {heroAudioText && (
+                      <AudioButton text={heroAudioText} languageId={langCode} />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => !showResult && setHintVisible((prev) => !prev)}
+                      title={t('duolingo_tap_word_hint') || 'Tap word to peek at hint'}
+                      className="text-left group cursor-pointer focus:outline-none"
+                    >
+                      <span className="block text-2xl md:text-3xl font-black text-[#25231F] dark:text-white border-b-2 border-dotted border-[#0B8F62]/70 group-hover:border-[#0B8F62] pb-0.5 leading-snug">
+                        {heroWord}
+                      </span>
+                      {showPronunciation && heroPronunciation && (
+                        <span className="block text-sm font-bold text-[#0B8F62] dark:text-emerald-300 mt-1">
+                          {heroPronunciation}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                  {!showResult && !hintVisible && (
+                    <span className="text-[11px] font-semibold text-[#77736B] dark:text-slate-400">
+                      {t('duolingo_tap_word_hint') || 'Tap word for hint'}
+                    </span>
+                  )}
+                </div>
+
+                {/* Inline Duolingo Hint Popover right alongside the question */}
+                <AnimatePresence>
+                  {hintVisible && !showResult && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 dark:border-amber-700/70 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                          💡 {t('answer_label') || 'Answer:'}
+                        </span>
+                        <span className="font-extrabold text-sm text-[#25231F] dark:text-white">
+                          {inlineHintAnswer}
+                        </span>
+                        {inlineHintPron && (
+                          <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-800 font-bold text-[#0B8F62] dark:text-emerald-300">
+                            {inlineHintPron}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-amber-800/80 dark:text-amber-200/80 font-medium">
+                        {t('try_it_now') || 'Select it below to practice!'}
+                      </span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+
+            {/* Answer Options — every Indic option shows English pronunciation underneath */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {sanitizedOptions.map((option, index) => {
                 const isMatch = option === translatedCorrect || option === cleanCorrect || option === exercise.correctAnswer
+                const optionPron = (showPronunciation && optionLang === langCode && hasIndicScript(option))
+                  ? getPronunciationForText(option, optionLang, vocabPronMap)
+                  : ''
                 return (
                   <motion.button
                     key={index}
                     type="button"
                     className={`
-                      p-4 rounded-xl border-2 text-left transition-all
+                      p-4 rounded-xl border-2 text-left transition-all flex flex-col justify-center gap-0.5
                       ${showResult && isMatch
                         ? 'border-[#2F9E69] bg-emerald-100 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 font-bold'
                         : selectedAnswer === option
@@ -635,7 +819,12 @@ if (cancelled) return
                     whileHover={!showResult ? { scale: 1.02 } : {}}
                     whileTap={!showResult ? { scale: 0.98 } : {}}
                   >
-                    <span className="font-semibold">{option}</span>
+                    <span className="font-bold text-base">{option}</span>
+                    {optionPron && (
+                      <span className="text-xs font-semibold text-[#0B8F62] dark:text-emerald-300/90">
+                        {optionPron}
+                      </span>
+                    )}
                   </motion.button>
                 )
               })}
@@ -651,6 +840,9 @@ if (cancelled) return
               prompt={exercise.prompt}
               wordBank={exercise.wordBank}
               correctAnswer={exercise.correctAnswer}
+              languageId={user?.learningLanguage || 'hi'}
+              showPronunciation={showPronunciation}
+              vocabPronMap={vocabPronMap}
               onSubmit={handleAnswer}
               disabled={showResult}
               showResult={showResult}
@@ -684,7 +876,8 @@ if (cancelled) return
           </div>
         )
 
-      case 'listening':
+      case 'listening': {
+        const isPureLetterListening = exercise.isScriptExercise && ['script_vowels', 'script_consonants', 'script_matras'].includes(lesson?.topicId)
         return (
           <ListeningExercise
             prompt={exercise.prompt}
@@ -692,19 +885,22 @@ if (cancelled) return
             options={exercise.options || [exercise.correctAnswer]}
             correctAnswer={exercise.correctAnswer}
             languageId={user?.learningLanguage || 'hi'}
+            showPronunciation={showPronunciation && !isPureLetterListening}
+            vocabPronMap={vocabPronMap}
             selectedAnswer={selectedAnswer}
             onSelectAnswer={handleAnswer}
             showResult={showResult}
             disabled={showResult}
           />
         )
+      }
 
       case 'speaking':
         return (
           <SpeakingExercise
             prompt={exercise.prompt}
             targetWord={exercise.targetWord || exercise.correctAnswer}
-            pronunciation={exercise.pronunciation}
+            pronunciation={exercise.pronunciation || getPronunciationForText(exercise.targetWord || exercise.correctAnswer, user?.learningLanguage || 'hi', vocabPronMap)}
             languageId={user?.learningLanguage || 'hi'}
             onSubmit={handleAnswer}
             onSkip={handleSkipSpeaking}
@@ -713,16 +909,21 @@ if (cancelled) return
           />
         )
 
-      case 'matching':
+      case 'matching': {
+        const isPureLetterMatching = exercise.isScriptExercise && ['script_vowels', 'script_consonants', 'script_matras'].includes(lesson?.topicId)
         return (
           <MatchingExercise
             prompt={exercise.prompt}
             pairs={exercise.pairs}
+            languageId={user?.learningLanguage || 'hi'}
+            showPronunciation={showPronunciation && !isPureLetterMatching}
+            vocabPronMap={vocabPronMap}
             onSubmit={handleAnswer}
             disabled={showResult}
             showResult={showResult}
           />
         )
+      }
 
       case 'fill-blank': {
         const instructionText = exercise.instruction || exercise.prompt || t('fill_blank') || 'Fill in the blank with the correct word'
@@ -775,6 +976,11 @@ if (cancelled) return
                   </span>
                 ))}
               </p>
+              {showPronunciation && getPronunciationForText(sentenceWithBlank.replace(/___/g, ' ... '), user?.learningLanguage || 'hi', vocabPronMap) && (
+                <p className="text-xs md:text-sm font-semibold text-[#0B8F62] dark:text-emerald-300 mt-2">
+                  {getPronunciationForText(sentenceWithBlank.replace(/___/g, ' ___ '), user?.learningLanguage || 'hi', vocabPronMap)}
+                </p>
+              )}
               {exercise.audioText && (
                 <div className="mt-4 flex justify-center">
                   <AudioButton text={exercise.audioText} languageId={user?.learningLanguage || 'hi'} />
@@ -784,30 +990,40 @@ if (cancelled) return
 
             {exercise.options && exercise.options.length > 0 ? (
               <div className="grid grid-cols-2 gap-3">
-                {exercise.options.map((option, index) => (
-                  <motion.button
-                    key={index}
-                    type="button"
-                    className={`
-                      p-4 rounded-xl border-2 text-left transition-all
-                      ${showResult && option === exercise.correctAnswer
-                        ? 'border-[#2F9E69] bg-emerald-100 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 font-bold'
-                        : selectedAnswer === option
-                          ? showResult
-                            ? 'border-[#D84B42] bg-rose-100 text-rose-950 dark:bg-rose-950/70 dark:text-rose-100 dark:border-rose-400 font-bold'
-                            : 'border-[#0B8F62] bg-emerald-50 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 font-bold ring-2 ring-emerald-500/40 shadow-sm'
-                        : 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/50 dark:hover:border-emerald-400/70 text-[#25231F] dark:text-slate-100'
-                      }
-                      ${showResult ? 'cursor-not-allowed' : 'cursor-pointer'}
-                    `}
-                    onClick={() => !showResult && handleAnswer(option)}
-                    disabled={showResult}
-                    whileHover={!showResult ? { scale: 1.02 } : {}}
-                    whileTap={!showResult ? { scale: 0.98 } : {}}
-                  >
-                    <span className="font-semibold">{option}</span>
-                  </motion.button>
-                ))}
+                {exercise.options.map((option, index) => {
+                  const optionPron = showPronunciation
+                    ? getPronunciationForText(option, user?.learningLanguage || 'hi', vocabPronMap)
+                    : ''
+                  return (
+                    <motion.button
+                      key={index}
+                      type="button"
+                      className={`
+                        p-4 rounded-xl border-2 text-left transition-all flex flex-col gap-0.5
+                        ${showResult && option === exercise.correctAnswer
+                          ? 'border-[#2F9E69] bg-emerald-100 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 font-bold'
+                          : selectedAnswer === option
+                            ? showResult
+                              ? 'border-[#D84B42] bg-rose-100 text-rose-950 dark:bg-rose-950/70 dark:text-rose-100 dark:border-rose-400 font-bold'
+                              : 'border-[#0B8F62] bg-emerald-50 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 font-bold ring-2 ring-emerald-500/40 shadow-sm'
+                          : 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/50 dark:hover:border-emerald-400/70 text-[#25231F] dark:text-slate-100'
+                        }
+                        ${showResult ? 'cursor-not-allowed' : 'cursor-pointer'}
+                      `}
+                      onClick={() => !showResult && handleAnswer(option)}
+                      disabled={showResult}
+                      whileHover={!showResult ? { scale: 1.02 } : {}}
+                      whileTap={!showResult ? { scale: 0.98 } : {}}
+                    >
+                      <span className="font-semibold">{option}</span>
+                      {optionPron && (
+                        <span className="text-xs font-semibold text-[#0B8F62] dark:text-emerald-300/90">
+                          {optionPron}
+                        </span>
+                      )}
+                    </motion.button>
+                  )
+                })}
               </div>
             ) : (
               <div>
@@ -831,6 +1047,65 @@ if (cancelled) return
                 )}
               </div>
             )}
+          </div>
+        )
+      }
+
+      case 'syllable-assembly': {
+        return (
+          <SyllableAssemblyExercise
+            exercise={exercise}
+            languageId={user?.learningLanguage || 'hi'}
+            showPronunciation={showPronunciation}
+            onSubmit={handleAnswer}
+            disabled={showResult}
+            showResult={showResult}
+          />
+        )
+      }
+
+      case 'stroke-tracing': {
+        const langId = user?.learningLanguage || 'hi'
+        return (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                <PenTool size={12} />
+                <span>{t('guided_tracing_badge') || 'Guided Stroke Tracing'}</span>
+              </span>
+              {!showResult && (
+                <button
+                  type="button"
+                  onClick={() => handleAnswer('', { skipped: true })}
+                  className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                >
+                  {t('skip') || 'Skip'} →
+                </button>
+              )}
+            </div>
+            <h3 className="text-lg md:text-xl font-extrabold text-[#25231F] dark:text-white">
+              {exercise.prompt}
+            </h3>
+            <LetterWritingCanvas
+              key={`${exercise.id}-${exercise.word}`}
+              character={exercise.word || exercise.correctAnswer}
+              roman={exercise.pronunciation || ''}
+              example={exercise.example || ''}
+              languageId={langId}
+              showTopBar={false}
+              onMastered={(char) => {
+                try {
+                  const key = `bl_writing_mastered_${langId}`
+                  const prev = JSON.parse(localStorage.getItem(key) || '[]')
+                  if (Array.isArray(prev) && !prev.includes(char)) {
+                    localStorage.setItem(key, JSON.stringify([...prev, char]))
+                  }
+                } catch {}
+                if (!showResult) {
+                  handleAnswer(char || exercise.correctAnswer)
+                }
+              }}
+            />
           </div>
         )
       }
@@ -863,7 +1138,9 @@ if (cancelled) return
             className={`text-2xl font-bold ${wasSkipped ? 'text-gray-600 dark:text-gray-300' : isCorrect ? 'text-[#2F9E69]' : 'text-[#D84B42]'}`}
           >
             {wasSkipped
-              ? (t('speaking_skipped') || 'Speaking skipped')
+              ? (exercise?.type === 'stroke-tracing'
+                  ? (t('tracing_skipped') || 'Tracing skipped')
+                  : (t('speaking_skipped') || 'Speaking skipped'))
               : lastQueueOutcome.mistakeFixed
                 ? (t('mistake_fixed_title') || '✓ Mistake Fixed!')
                 : isCorrect
@@ -880,7 +1157,13 @@ if (cancelled) return
 
         {!isCorrect && !wasSkipped && (
           <p className="text-sm font-medium text-gray-600 dark:text-gray-300 mt-1">
-            {t('correct_answer_is') || 'Correct answer:'} <span className="font-bold text-[#25231F] dark:text-white">{getCorrectAnswerLabel(exercise)}</span>
+            {t('correct_answer_is') || 'Correct answer:'}{' '}
+            <span className="font-bold text-[#25231F] dark:text-white">{getCorrectAnswerLabel(exercise)}</span>
+            {getPronunciationForText(getCorrectAnswerLabel(exercise), user?.learningLanguage || 'hi', vocabPronMap) && (
+              <span className="ml-1.5 font-bold text-[#0B8F62] dark:text-emerald-300">
+                ({getPronunciationForText(getCorrectAnswerLabel(exercise), user?.learningLanguage || 'hi', vocabPronMap)})
+              </span>
+            )}
           </p>
         )}
 
@@ -914,6 +1197,119 @@ if (cancelled) return
     return (
       <div className="min-h-screen bg-[#F7F5EF] dark:bg-slate-950 flex items-center justify-center">
         <p className="text-gray-600 dark:text-gray-300 font-medium">{t('generating_personalized_lesson') || 'Generating your personalized lesson...'}</p>
+      </div>
+    )
+  }
+
+  const handleExitLesson = () => {
+    if (lesson && !lessonComplete) {
+      recordLessonAbandonment({
+        languageId: user?.learningLanguage || lesson.langId || 'hi',
+        lessonId: lesson.id,
+        topicId: lesson.topicId || lesson.topic || 'unknown',
+        completedSteps: answers.length,
+        totalSteps: queueState?.baseCount || lesson.exercises?.length || 0,
+        durationMs: Date.now() - lessonStartTimeRef.current,
+        exitedDuringIntro: showWordIntro,
+      })
+    }
+    navigate('/dashboard')
+  }
+
+  // Duolingo Teach-First Intro Deck: Learn key words WITH English pronunciation + audio BEFORE testing
+  if (showWordIntro && introWords.length > 0 && !lessonComplete) {
+    const langId = user?.learningLanguage || 'hi'
+    const prefId = user?.preferredLanguage || 'en'
+    const targetLangMeta = getLanguageById(langId) || { name: langId, nativeName: langId }
+
+    return (
+      <div className="min-h-screen bg-[#F7F5EF] dark:bg-slate-950 flex flex-col justify-between p-4 md:p-6">
+        <div className="w-full max-w-2xl mx-auto flex items-center justify-between">
+          <button
+            type="button"
+            onClick={handleExitLesson}
+            className="text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+          >
+            {t('exit') || '✕ Exit'}
+          </button>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider px-3 py-1 rounded-full bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300">
+            <Sparkles size={13} />
+            <span>{t('duolingo_new_words_intro_badge') || 'Learn Before You Practice'}</span>
+          </span>
+          <span className="text-xs font-bold text-[#77736B] dark:text-slate-400">
+            {targetLangMeta.nativeName}
+          </span>
+        </div>
+
+        <div className="w-full max-w-2xl mx-auto my-6 space-y-4">
+          <div className="text-center space-y-1">
+            <h2 className="text-2xl md:text-3xl font-black text-[#25231F] dark:text-white">
+              {t('duolingo_intro_title') || 'Meet the Words in This Lesson'}
+            </h2>
+            <p className="text-xs md:text-sm text-[#77736B] dark:text-slate-400 font-medium">
+              {t('duolingo_intro_subtitle') || 'Listen to the pronunciation and read the English guide underneath before starting the quiz.'}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {introWords.map((item, idx) => {
+              const pron = item.pronunciation || getPronunciationForText(item.word, langId, vocabPronMap)
+              const meaning = prefId !== 'en'
+                ? translateMeaning(item.originalEnglish || item.translation, prefId)
+                : (item.translation || item.originalEnglish)
+              const examplePron = item.example ? getPronunciationForText(item.example, langId, vocabPronMap) : ''
+              return (
+                <motion.div
+                  key={idx}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: idx * 0.06 }}
+                  className="p-4 rounded-2xl bg-white dark:bg-slate-900 border-2 border-[#E8E6E0] dark:border-slate-800 shadow-xs space-y-2"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xl md:text-2xl font-black text-[#25231F] dark:text-white leading-snug">
+                        {item.word}
+                      </p>
+                      {pron && (
+                        <p className="text-sm font-bold text-[#0B8F62] dark:text-emerald-300">
+                          {pron}
+                        </p>
+                      )}
+                    </div>
+                    <AudioButton text={item.word} languageId={langId} />
+                  </div>
+                  <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200">
+                      {meaning}
+                    </span>
+                  </div>
+                  {item.example && (
+                    <div className="pt-1 text-[11px] text-[#77736B] dark:text-slate-400">
+                      <p className="font-semibold text-[#25231F] dark:text-slate-200">{item.example}</p>
+                      {examplePron && <p className="italic text-[#0B8F62] dark:text-emerald-400">{examplePron}</p>}
+                    </div>
+                  )}
+                </motion.div>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="w-full max-w-2xl mx-auto flex justify-end pt-2">
+          <Button
+            size="large"
+            onClick={() => {
+              setShowWordIntro(false)
+              exerciseStartTimeRef.current = Date.now()
+            }}
+          >
+            <span className="inline-flex items-center gap-2">
+              <span>{t('duolingo_start_practice') || 'Got it! Start Practice'}</span>
+              <ArrowRight size={16} />
+            </span>
+          </Button>
+        </div>
       </div>
     )
   }
@@ -974,7 +1370,7 @@ if (cancelled) return
 
         <div className="flex items-center justify-between mb-2">
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={handleExitLesson}
             className="text-sm font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
           >
             {t('exit') || '✕ Exit'}
@@ -986,9 +1382,25 @@ if (cancelled) return
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-white dark:bg-slate-900 rounded-xl border border-[#E8E6E0] dark:border-slate-800 text-xs font-black text-cyan-600 dark:text-cyan-400 shadow-xs">
-            <span>💎</span>
-            <span>{user?.gems !== undefined ? Number(user.gems) : gems}</span>
+          <div className="flex items-center gap-2">
+            {user?.learningLanguage !== 'en' && (
+              <button
+                type="button"
+                onClick={() => setShowPronunciation((prev) => !prev)}
+                title={t('duolingo_toggle_pronunciation') || 'Toggle English pronunciation underneath'}
+                className={`px-2.5 py-1 rounded-xl border text-xs font-black transition-all cursor-pointer ${
+                  showPronunciation
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-[#0B8F62] text-[#0B8F62] dark:text-emerald-300'
+                    : 'bg-white dark:bg-slate-900 border-[#E8E6E0] dark:border-slate-700 text-slate-400'
+                }`}
+              >
+                Aa {showPronunciation ? 'ON' : 'OFF'}
+              </button>
+            )}
+            <div className="flex items-center gap-1.5 px-2.5 py-1 bg-white dark:bg-slate-900 rounded-xl border border-[#E8E6E0] dark:border-slate-800 text-xs font-black text-cyan-600 dark:text-cyan-400 shadow-xs">
+              <span>💎</span>
+              <span>{user?.gems !== undefined ? Number(user.gems) : gems}</span>
+            </div>
           </div>
         </div>
 
@@ -1040,10 +1452,16 @@ if (cancelled) return
           </Button>
         )}
       </div>
-      {hintVisible && !showResult && (
-        <div className="w-full max-w-2xl mx-auto mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
-          <span className="font-bold">{t('answer_label') || 'Answer:'} </span>{getCorrectAnswerLabel(activeExercise)}
-          <span className="ml-2 text-xs opacity-75">{t('try_it_now') || 'Try it now to earn the exercise XP.'}</span>
+      {hintVisible && !showResult && activeExercise?.type !== 'multiple-choice' && (
+        <div className="w-full max-w-2xl mx-auto mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100 flex flex-wrap items-center gap-2">
+          <span className="font-bold">💡 {t('answer_label') || 'Answer:'} </span>
+          <span className="font-extrabold">{getCorrectAnswerLabel(activeExercise)}</span>
+          {getPronunciationForText(getCorrectAnswerLabel(activeExercise), user?.learningLanguage || 'hi', vocabPronMap) && (
+            <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-800 text-xs font-bold text-[#0B8F62] dark:text-emerald-300">
+              {getPronunciationForText(getCorrectAnswerLabel(activeExercise), user?.learningLanguage || 'hi', vocabPronMap)}
+            </span>
+          )}
+          <span className="text-xs opacity-75">{t('try_it_now') || 'Try it now to earn the exercise XP.'}</span>
         </div>
       )}
     </div>

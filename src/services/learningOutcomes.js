@@ -10,6 +10,7 @@ const OUTCOMES_KEY = 'bharatlingo_outcomes'
 const ASSESSMENTS_KEY = 'bharatlingo_assessments'
 const RETENTION_KEY = 'bharatlingo_retention'
 const EXPERIMENTS_KEY = 'bharatlingo_experiments'
+const ABANDONMENT_KEY = 'bharatlingo_lesson_abandonment'
 
 function readStore(key) {
   try {
@@ -329,5 +330,63 @@ export function summarizeExperiment(experimentId) {
     outcomes: exp.outcomes.length,
     byVariant: summary,
     note: 'Observational only; no causal claim without control group and sufficient data.',
+  }
+}
+
+/**
+ * Record when a learner exits a lesson before completing it (quit-rate learning signal).
+ * Used to identify curriculum friction points and high drop-off exercises.
+ */
+export function recordLessonAbandonment({
+  languageId,
+  lessonId,
+  topicId,
+  completedSteps = 0,
+  totalSteps = 0,
+  durationMs = 0,
+  exitedDuringIntro = false,
+}) {
+  if (!languageId || !lessonId) return { ok: false, error: 'invalid-abandonment' }
+  const store = readStore(ABANDONMENT_KEY)
+  if (!Array.isArray(store[languageId])) store[languageId] = []
+  const entry = {
+    lessonId,
+    topicId: topicId || 'unknown',
+    completedSteps: Math.max(0, Number(completedSteps) || 0),
+    totalSteps: Math.max(0, Number(totalSteps) || 0),
+    durationMs: Math.max(0, Number(durationMs) || 0),
+    exitedDuringIntro: Boolean(exitedDuringIntro),
+    recordedAt: new Date().toISOString(),
+  }
+  store[languageId].push(entry)
+  // Cap history at last 100 events per language
+  if (store[languageId].length > 100) {
+    store[languageId] = store[languageId].slice(-100)
+  }
+  writeStore(ABANDONMENT_KEY, store)
+  return { ok: true, entry }
+}
+
+/**
+ * Summarize lesson quit / drop-off signals for a language.
+ */
+export function getAbandonmentStats(languageId) {
+  const store = readStore(ABANDONMENT_KEY)
+  const events = Array.isArray(store[languageId]) ? store[languageId] : []
+  const byTopic = {}
+  for (const ev of events) {
+    byTopic[ev.topicId] = (byTopic[ev.topicId] || 0) + 1
+  }
+  const avgProgressAtQuit = events.length
+    ? Math.round(
+        events.reduce((sum, ev) => sum + (ev.totalSteps > 0 ? (ev.completedSteps / ev.totalSteps) * 100 : 0), 0) /
+          events.length
+      )
+    : 0
+  return {
+    totalQuits: events.length,
+    avgProgressAtQuit,
+    byTopic,
+    recent: events.slice(-10),
   }
 }

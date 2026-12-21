@@ -5,11 +5,15 @@
 
 function normalize(value) {
   if (value == null) return ''
-  return String(value)
+  let str = String(value)
+  if (typeof str.normalize === 'function') {
+    str = str.normalize('NFC')
+  }
+  return str
     .trim()
     .toLowerCase()
     .replace(/[\u200b-\u200d\ufeff]/g, '')
-    .replace(/[.,!?;:"'()\[\]{}]/g, '')
+    .replace(/[.,!?;:"'()\[\]{}।॥]/g, '')
     .replace(/\s+/g, ' ')
 }
 

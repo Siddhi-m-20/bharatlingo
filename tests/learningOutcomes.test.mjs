@@ -20,6 +20,8 @@ const {
   computeOutcomeAnalytics,
   assignExperiment,
   summarizeExperiment,
+  recordLessonAbandonment,
+  getAbandonmentStats,
 } = await import("../src/services/learningOutcomes.js")
 
 test("computeOutcomeMetrics null profile returns nulls", () => {
@@ -137,4 +139,21 @@ test("experiments: deterministic assignment and privacy summary", () => {
   const s = summarizeExperiment("exp-1")
   assert.equal(s.ok, true)
   assert.ok(s.note.toLowerCase().includes("causal"))
+})
+
+test("abandonment tracking logs quit signals and summarizes by topic", () => {
+  reset()
+  const res = recordLessonAbandonment({
+    languageId: "ta",
+    lessonId: "ta-adaptive-greetings-1",
+    topicId: "greetings",
+    completedSteps: 3,
+    totalSteps: 15,
+    durationMs: 42000,
+  })
+  assert.equal(res.ok, true)
+  const stats = getAbandonmentStats("ta")
+  assert.equal(stats.totalQuits, 1)
+  assert.equal(stats.avgProgressAtQuit, 20)
+  assert.equal(stats.byTopic.greetings, 1)
 })

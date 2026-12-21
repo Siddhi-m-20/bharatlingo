@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { motion } from 'framer-motion'
 import { Check } from 'lucide-react'
+import { getPronunciationForText } from '../../utils/indicTransliterator'
+import { AudioService } from '../../services/audio/AudioService'
 
 export default function MatchingExercise({
   prompt,
@@ -9,6 +11,9 @@ export default function MatchingExercise({
   onComplete,
   disabled = false,
   showResult = false,
+  languageId = 'hi',
+  showPronunciation = true,
+  vocabPronMap = null,
 }) {
   const [leftSelected, setLeftSelected] = useState(null)
   const [rightSelected, setRightSelected] = useState(null)
@@ -28,6 +33,7 @@ export default function MatchingExercise({
 
   const handleLeftClick = (word) => {
     if (disabled || showResult || matchedPairs.includes(word)) return
+    try { AudioService.speak(word, languageId) } catch {}
     setLeftSelected(word)
     if (rightSelected) {
       checkMatch(word, rightSelected)
@@ -102,9 +108,16 @@ export default function MatchingExercise({
                   }
                 `}
               >
-                <div className="flex items-center justify-center gap-2">
-                  <span>{pair.word}</span>
-                  {isMatched && <Check size={18} />}
+                <div className="flex flex-col items-center justify-center gap-0.5">
+                  <div className="flex items-center justify-center gap-2">
+                    <span>{pair.word}</span>
+                    {isMatched && <Check size={18} />}
+                  </div>
+                  {showPronunciation && getPronunciationForText(pair.word, languageId, vocabPronMap) && (
+                    <span className="text-[11px] font-semibold text-[#0B8F62] dark:text-emerald-300/90">
+                      {getPronunciationForText(pair.word, languageId, vocabPronMap)}
+                    </span>
+                  )}
                 </div>
               </motion.button>
             )

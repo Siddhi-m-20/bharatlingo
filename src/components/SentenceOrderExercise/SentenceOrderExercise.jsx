@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { Volume2, RotateCcw } from 'lucide-react'
 import { AudioService } from '../../services/audio/AudioService'
 import { useTheme } from '../../services/themeContext'
+import { getPronunciationForText } from '../../utils/indicTransliterator'
 
 export default function SentenceOrderExercise({
   prompt,
@@ -13,6 +14,8 @@ export default function SentenceOrderExercise({
   onSubmit,
   disabled,
   showResult,
+  showPronunciation = true,
+  vocabPronMap = null,
 }) {
   const { t } = useTheme()
   const [selectedWords, setSelectedWords] = useState([])
@@ -82,35 +85,43 @@ export default function SentenceOrderExercise({
             {t('tap_words_to_arrange') || t('tap_words_prompt') || 'Tap words below to arrange them here...'}
           </span>
         ) : (
-          selectedWords.map((item) => (
-            <motion.button
-              key={item.id}
-              type="button"
-              layout
-              onClick={() => handleDeselectWord(item)}
-              disabled={disabled || showResult}
-              className="px-4 py-2 rounded-xl bg-amber-500 text-white font-bold text-sm md:text-base shadow-sm hover:bg-amber-600 active:scale-95 transition-all cursor-pointer"
-            >
-              {item.word}
-            </motion.button>
-          ))
+          selectedWords.map((item) => {
+            const pron = showPronunciation ? getPronunciationForText(item.word, languageId, vocabPronMap) : ''
+            return (
+              <motion.button
+                key={item.id}
+                type="button"
+                layout
+                onClick={() => handleDeselectWord(item)}
+                disabled={disabled || showResult}
+                className="px-4 py-2 rounded-xl bg-amber-500 text-white font-bold text-sm md:text-base shadow-sm hover:bg-amber-600 active:scale-95 transition-all cursor-pointer flex flex-col items-center leading-tight"
+              >
+                <span>{item.word}</span>
+                {pron && <span className="text-[10px] font-semibold text-amber-100 mt-0.5">{pron}</span>}
+              </motion.button>
+            )
+          })
         )}
       </div>
 
       {/* Available Word Tiles */}
       <div className="flex flex-wrap items-center gap-2.5 pt-2">
-        {availableWords.map((item) => (
-          <motion.button
-            key={item.id}
-            type="button"
-            layout
-            onClick={() => handleSelectWord(item)}
-            disabled={disabled || showResult}
-            className="px-4 py-2.5 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm md:text-base shadow-sm hover:border-amber-400 hover:bg-amber-50/50 dark:hover:bg-slate-700 active:scale-95 transition-all cursor-pointer"
-          >
-            {item.word}
-          </motion.button>
-        ))}
+        {availableWords.map((item) => {
+          const pron = showPronunciation ? getPronunciationForText(item.word, languageId, vocabPronMap) : ''
+          return (
+            <motion.button
+              key={item.id}
+              type="button"
+              layout
+              onClick={() => handleSelectWord(item)}
+              disabled={disabled || showResult}
+              className="px-4 py-2 rounded-xl border-2 border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 font-bold text-sm md:text-base shadow-sm hover:border-amber-400 hover:bg-amber-50/50 dark:hover:bg-slate-700 active:scale-95 transition-all cursor-pointer flex flex-col items-center leading-tight"
+            >
+              <span>{item.word}</span>
+              {pron && <span className="text-[10px] font-semibold text-[#0B8F62] dark:text-emerald-300 mt-0.5">{pron}</span>}
+            </motion.button>
+          )
+        })}
       </div>
 
       {/* Actions */}

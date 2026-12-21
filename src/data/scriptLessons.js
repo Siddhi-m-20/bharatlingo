@@ -93,6 +93,55 @@ function prioritizeFreshOrder(items, getKey, storageKey) {
   return [...fresh, ...seen]
 }
 
+// ── Visual Discrimination: Visually Confusable Look-Alike Pairs per Script ──
+export const VISUAL_LOOKALIKE_PAIRS = Object.freeze({
+  hi: [
+    ['ब', 'व'], ['घ', 'ध'], ['भ', 'म'], ['ग', 'म'], ['क', 'फ'],
+    ['ख', 'र'], ['त', 'न'], ['प', 'फ'], ['च', 'ज'], ['द', 'ट'],
+    ['अ', 'आ'], ['इ', 'ई'], ['उ', 'ऊ'], ['ए', 'ऐ'], ['ओ', 'औ'],
+  ],
+  mr: [
+    ['ब', 'व'], ['घ', 'ध'], ['भ', 'म'], ['ग', 'म'], ['क', 'फ'],
+    ['ख', 'र'], ['त', 'न'], ['प', 'फ'], ['च', 'ज'], ['ड', 'द'],
+    ['अ', 'आ'], ['इ', 'ई'], ['उ', 'ऊ'], ['ए', 'ऐ'], ['ओ', 'औ'],
+  ],
+  ta: [
+    ['த', 'ந'], ['க', 'ச'], ['ப', 'ம'], ['ண', 'ன'], ['ர', 'ற'],
+    ['ல', 'ள'], ['ட', 'ப'], ['வ', 'ல'], ['அ', 'ஆ'], ['இ', 'ஈ'],
+    ['உ', 'ஊ'], ['எ', 'ஏ'], ['ஒ', 'ஓ'],
+  ],
+  te: [
+    ['న', 'స'], ['ప', 'వ'], ['బ', 'ద'], ['క', 'త'], ['మ', 'య'],
+    ['గ', 'ర'], ['చ', 'జ'], ['ల', 'ళ'], ['అ', 'ఆ'], ['ఇ', 'ఈ'],
+    ['ఉ', 'ఊ'], ['ఎ', 'ఏ'], ['ఒ', 'ఓ'],
+  ],
+  bn: [
+    ['ব', 'র'], ['ভ', 'ম'], ['ঘ', 'ধ'], ['খ', 'থ'], ['ক', 'ফ'],
+    ['ত', 'ন'], ['প', 'ষ'], ['চ', 'জ'], ['অ', 'আ'], ['ই', 'ঈ'],
+    ['উ', 'ঊ'], ['এ', 'ঐ'], ['ও', 'ঔ'],
+  ],
+  pa: [
+    ['ਭ', 'ਮ'], ['ਘ', 'ਧ'], ['ਖ', 'ਥ'], ['ਬ', 'ਵ'], ['ਕ', 'ਫ'],
+    ['ਤ', 'ਨ'], ['ਪ', 'ਧ'], ['ਚ', 'ਜ'], ['ਅ', 'ਆ'], ['ਇ', 'ਈ'],
+    ['ਉ', 'ਊ'], ['ਏ', 'ਐ'], ['ਓ', 'ਔ'],
+  ],
+  gu: [
+    ['બ', 'વ'], ['ઘ', 'ધ'], ['ભ', 'મ'], ['ખ', 'ય'], ['ક', 'ફ'],
+    ['ત', 'ન'], ['પ', 'ષ'], ['ચ', 'જ'], ['અ', 'આ'], ['ઇ', 'ઈ'],
+    ['ઉ', 'ઊ'], ['એ', 'ઐ'], ['ઓ', 'ઔ'],
+  ],
+})
+
+export function getLookalikeChars(langId, char) {
+  const pairs = VISUAL_LOOKALIKE_PAIRS[langId] || []
+  const matches = []
+  for (const [a, b] of pairs) {
+    if (a === char) matches.push(b)
+    else if (b === char) matches.push(a)
+  }
+  return matches
+}
+
 // ── Helper to generate authentic consonant + vowel matra blend tables ────────
 function buildMatraBlends(consonantBases, vowelSigns) {
   const blends = []
@@ -102,6 +151,11 @@ function buildMatraBlends(consonantBases, vowelSigns) {
         char: `${cons.base}${sign.mark}`,
         roman: `${cons.stem}${sign.sound}`,
         cue: `${cons.base} (${cons.stem}a) + ${sign.vowel} (${sign.sound})`,
+        baseConsonant: cons.base,
+        stem: cons.stem,
+        vowelSignMark: sign.mark,
+        vowelChar: sign.vowel,
+        vowelSound: sign.sound,
         parts: [
           { char: cons.base, roman: `${cons.stem}a` },
           { char: sign.vowel, roman: sign.sound },
@@ -744,6 +798,46 @@ const SCRIPT_PROMPTS = {
     pa: () => 'ਹੁਣੇ ਸਿੱਖੇ ਸ਼ਬਦਾਂ ਨਾਲ ਬਣੇ ਇਹ ਛੋਟੇ ਵਾਕ ਪੜ੍ਹੋ',
     gu: () => 'હમણાં શીખેલા શબ્દોથી બનેલા આ નાના વાક્યો વાંચો',
   },
+  visual_discrimination: {
+    en: (sound) => `Look closely! Spot the exact letter for "${sound}"`,
+    hi: (sound) => `ध्यान से देखें! "${sound}" के लिए सटीक अक्षर चुनें`,
+    mr: (sound) => `नीट पहा! "${sound}" साठी अचूक अक्षर निवडा`,
+    ta: (sound) => `கவனமாகப் பாருங்கள்! "${sound}" ஒலிக்கு சரியான எழுத்தைத் தேர்ந்தெடுக்கவும்`,
+    te: (sound) => `జాగ్రత్తగా చూడండి! "${sound}" శబ్దానికి సరైన అక్షరాన్ని ఎంచుకోండి`,
+    bn: (sound) => `ভালো করে দেখুন! "${sound}" ধ্বনির সঠিক অক্ষরটি বেছে নিন`,
+    pa: (sound) => `ਧਿਆਨ ਨਾਲ ਦੇਖੋ! "${sound}" ਧੁਨੀ ਲਈ ਸਹੀ ਅੱਖਰ ਚੁਣੋ`,
+    gu: (sound) => `ધ્યાનથી જુઓ! "${sound}" અવાજ માટે સાચો અક્ષર પસંદ કરો`,
+  },
+  stroke_tracing: {
+    en: (ch, sound) => `Trace "${ch}" (${sound}) following the guided stroke order`,
+    hi: (ch, sound) => `निर्देशित स्ट्रोक क्रम का पालन करते हुए "${ch}" (${sound}) लिखने का अभ्यास करें`,
+    mr: (ch, sound) => `दिलेल्या स्ट्रोक क्रमानुसार "${ch}" (${sound}) गिरवण्याचा सराव करा`,
+    ta: (ch, sound) => `வழிகாட்டப்பட்ட கோட்டு வரிசையைப் பின்பற்றி "${ch}" (${sound}) எழுதவும்`,
+    te: (ch, sound) => `చూపిన స్ట్రోక్ క్రమాన్ని అనుసరించి "${ch}" (${sound}) రాయండి`,
+    bn: (ch, sound) => `নির্দেশিত স্ট্রোক ক্রম অনুসরণ করে "${ch}" (${sound}) লিখুন`,
+    pa: (ch, sound) => `ਦੱਸੇ ਗਏ ਸਟ੍ਰੋਕ ਕ੍ਰਮ ਅਨੁਸਾਰ "${ch}" (${sound}) ਲਿਖਣ ਦਾ ਅਭਿਆਸ ਕਰੋ`,
+    gu: (ch, sound) => `દર્શાવેલ સ્ટ્રોક ક્રમ મુજબ "${ch}" (${sound}) લખવાનો અભ્યાસ કરો`,
+  },
+  syllable_assembly: {
+    en: (sound) => `Snap the consonant + vowel sign together to build "${sound}"`,
+    hi: (sound) => `"${sound}" बनाने के लिए व्यंजन + मात्रा को जोड़ें`,
+    mr: (sound) => `"${sound}" तयार करण्यासाठी व्यंजन + मात्रा एकत्र जोडा`,
+    ta: (sound) => `"${sound}" உருவாக்க மெய் + உயிர் குறியை இணைக்கவும்`,
+    te: (sound) => `"${sound}" నిర్మించడానికి హల్లు + గుణింతం కలపండి`,
+    bn: (sound) => `"${sound}" তৈরি করতে ব্যঞ্জনবর্ণ + কার চিহ্ন একসাথে জুড়ুন`,
+    pa: (sound) => `"${sound}" ਬਣਾਉਣ ਲਈ ਵਿਅੰਜਨ + ਮਾਤਰਾ ਨੂੰ ਜੋੜੋ`,
+    gu: (sound) => `"${sound}" બનાવવા માટે વ્યંજન + માત્રાને એકસાથે જોડો`,
+  },
+  word_assembly: {
+    en: (meaning, sound) => `Snap the letters together to build "${meaning}" (${sound})`,
+    hi: (meaning, sound) => `"${meaning}" (${sound}) बनाने के लिए अक्षरों को जोड़ें`,
+    mr: (meaning, sound) => `"${meaning}" (${sound}) तयार करण्यासाठी अक्षरे जोडा`,
+    ta: (meaning, sound) => `"${meaning}" (${sound}) உருவாக்க எழுத்துக்களை இணைக்கவும்`,
+    te: (meaning, sound) => `"${meaning}" (${sound}) నిర్మించడానికి అక్షరాలను కలపండి`,
+    bn: (meaning, sound) => `"${meaning}" (${sound}) তৈরি করতে অক্ষরগুলো জুড়ুন`,
+    pa: (meaning, sound) => `"${meaning}" (${sound}) ਬਣਾਉਣ ਲਈ ਅੱਖਰਾਂ ਨੂੰ ਜੋੜੋ`,
+    gu: (meaning, sound) => `"${meaning}" (${sound}) બનાવવા માટે અક્ષરોને જોડો`,
+  },
 }
 
 function getScriptPrompt(key, preferredLang, ...args) {
@@ -753,10 +847,18 @@ function getScriptPrompt(key, preferredLang, ...args) {
   return fn(...args)
 }
 
-function uniquePickDistractors(correct, pool, count = 3) {
-  const shuffledPool = cryptoShuffle(pool)
+function uniquePickDistractors(correct, pool, count = 3, priorityChoices = []) {
   const seen = new Set([String(correct)])
   const out = []
+  for (const preferred of priorityChoices) {
+    const val = String(preferred)
+    if (val && !seen.has(val)) {
+      seen.add(val)
+      out.push(val)
+    }
+    if (out.length >= count) return out
+  }
+  const shuffledPool = cryptoShuffle(pool)
   for (const item of shuffledPool) {
     const val = String(item)
     if (!seen.has(val)) {
@@ -773,18 +875,22 @@ function attachScriptMetadata(exercise, { topicId, langId, conceptId, prerequisi
   const languageSkill =
     type === 'speaking' ? 'speaking'
       : type === 'listening' ? 'listening'
-        : type === 'reading' ? 'reading'
-          : type === 'fill-blank' ? 'grammar'
-            : type === 'translation' ? 'writing'
-              : 'reading'
+        : type === 'stroke-tracing' ? 'writing'
+          : type === 'syllable-assembly' ? 'writing'
+            : type === 'reading' ? 'reading'
+              : type === 'fill-blank' ? 'grammar'
+                : type === 'translation' ? 'writing'
+                  : 'reading'
 
   const modality =
     type === 'speaking' ? 'spoken-response'
       : type === 'listening' ? 'audio-response'
-        : type === 'reading' || exercise.scriptCard ? 'script-reading'
-          : type === 'matching' ? 'visual-selection'
-            : type === 'fill-blank' || type === 'translation' ? 'written-production'
-              : 'script-reading'
+        : type === 'stroke-tracing' ? 'guided-tracing'
+          : type === 'syllable-assembly' ? 'syllable-assembly'
+            : type === 'reading' || exercise.scriptCard ? 'script-reading'
+              : type === 'matching' ? 'visual-selection'
+                : type === 'fill-blank' || type === 'translation' ? 'written-production'
+                  : 'script-reading'
 
   const answer = exercise.correctAnswer || exercise.targetWord || exercise.word
   const variants = Array.from(new Set([
@@ -891,11 +997,12 @@ function buildLetterOrMatraLesson({
     }
   }
 
-  const makeSoundToChar = (item, idx, tier, difficulty) => {
+  const makeSoundToChar = (item, idx, tier, difficulty, isVisualDiscrim = false) => {
     const charPool = allChars.includes(item.char) ? allChars : extraChars
-    const distractors = uniquePickDistractors(item.char, charPool.filter((c) => c !== item.char), 3)
+    const lookalikes = getLookalikeChars(langId, item.char).filter((c) => charPool.includes(c))
+    const distractors = uniquePickDistractors(item.char, charPool.filter((c) => c !== item.char), 3, lookalikes)
     return {
-      id: `${topicId}-s2c-${idx}-${Date.now().toString(36)}`,
+      id: `${topicId}-${isVisualDiscrim ? 'vis' : 's2c'}-${idx}-${Date.now().toString(36)}`,
       targetItemKey: `${topicId}:${item.char}`,
       type: 'multiple-choice',
       category: topicId,
@@ -904,7 +1011,9 @@ function buildLetterOrMatraLesson({
       word: item.char,
       targetWord: item.char,
       pronunciation: item.roman,
-      prompt: getScriptPrompt('sound_to_char', preferredLang, item.roman),
+      visualDiscrimination: isVisualDiscrim || lookalikes.length > 0,
+      lookalikePair: lookalikes[0] ? [item.char, lookalikes[0]] : null,
+      prompt: getScriptPrompt(isVisualDiscrim ? 'visual_discrimination' : 'sound_to_char', preferredLang, item.roman),
       options: cryptoShuffle([item.char, ...distractors]),
       correctAnswer: item.char,
       hint: `${item.roman} — ${item.cue}`,
@@ -914,14 +1023,16 @@ function buildLetterOrMatraLesson({
         cue: item.cue,
         audioText: item.char,
         optionStyle: 'large-script',
+        isVisualDiscrimination: isVisualDiscrim,
       },
-      xp: 10,
+      xp: isVisualDiscrim ? 12 : 10,
     }
   }
 
   const makeListenLetter = (item, idx, tier, difficulty) => {
     const charPool = allChars.includes(item.char) ? allChars : extraChars
-    const distractors = uniquePickDistractors(item.char, charPool.filter((c) => c !== item.char), 3)
+    const lookalikes = getLookalikeChars(langId, item.char).filter((c) => charPool.includes(c))
+    const distractors = uniquePickDistractors(item.char, charPool.filter((c) => c !== item.char), 3, lookalikes)
     return {
       id: `${topicId}-listen-${idx}-${Date.now().toString(36)}`,
       targetItemKey: `${topicId}:${item.char}`,
@@ -939,6 +1050,75 @@ function buildLetterOrMatraLesson({
       correctAnswer: item.char,
       hint: `Sound: "${item.roman}"`,
       xp: 15,
+    }
+  }
+
+  const makeStrokeTracing = (item, idx, tier, difficulty) => ({
+    id: `${topicId}-trace-${idx}-${Date.now().toString(36)}`,
+    targetItemKey: `${topicId}:${item.char}`,
+    type: 'stroke-tracing',
+    category: 'writing',
+    difficulty,
+    tier,
+    word: item.char,
+    targetWord: item.char,
+    pronunciation: item.roman,
+    example: item.exampleWord || item.char,
+    prompt: getScriptPrompt('stroke_tracing', preferredLang, item.char, item.roman),
+    correctAnswer: item.char,
+    hint: item.cue || `${item.char} (${item.roman})`,
+    xp: 20,
+  })
+
+  const makeSyllableAssembly = (item, idx, tier, difficulty) => {
+    const allBaseConsonants = Array.from(new Set(items.map((m) => m.baseConsonant).filter(Boolean)))
+    const allVowelSigns = Array.from(
+      new Map(
+        items
+          .filter((m) => m.vowelSignMark)
+          .map((m) => [m.vowelSignMark, { mark: m.vowelSignMark, vowel: m.vowelChar, sound: m.vowelSound }])
+      ).values()
+    )
+
+    if (!item.baseConsonant || !item.vowelSignMark || allBaseConsonants.length < 2 || allVowelSigns.length < 2) {
+      return makeSoundToChar(item, idx, tier, difficulty)
+    }
+
+    const consonantChoices = cryptoShuffle([
+      item.baseConsonant,
+      ...uniquePickDistractors(item.baseConsonant, allBaseConsonants.filter((c) => c !== item.baseConsonant), 3),
+    ]).map((base) => {
+      const ref = items.find((m) => m.baseConsonant === base)
+      return { value: base, label: base, subLabel: ref ? `${ref.stem}a` : '' }
+    })
+
+    const matraChoices = cryptoShuffle([
+      { value: item.vowelSignMark, label: item.vowelSignMark, vowel: item.vowelChar, subLabel: item.vowelSound },
+      ...cryptoShuffle(allVowelSigns.filter((s) => s.mark !== item.vowelSignMark))
+        .slice(0, 3)
+        .map((s) => ({ value: s.mark, label: s.mark, vowel: s.vowel, subLabel: s.sound })),
+    ])
+
+    return {
+      id: `${topicId}-asm-${idx}-${Date.now().toString(36)}`,
+      targetItemKey: `${topicId}:${item.char}`,
+      type: 'syllable-assembly',
+      assemblyMode: 'matra',
+      category: 'writing',
+      difficulty,
+      tier,
+      word: item.char,
+      targetWord: item.char,
+      pronunciation: item.roman,
+      audioText: item.char,
+      prompt: getScriptPrompt('syllable_assembly', preferredLang, item.roman),
+      targetConsonant: item.baseConsonant,
+      targetVowelSign: item.vowelSignMark,
+      consonantChoices,
+      matraChoices,
+      correctAnswer: item.char,
+      hint: item.cue,
+      xp: 20,
     }
   }
 
@@ -1010,23 +1190,25 @@ function buildLetterOrMatraLesson({
   // If a smaller vowel inventory (e.g. 11–13 vowels) needed extras, matra blends supplied them cleanly!
 
   const rawExercises = [
-    // Easy (Q1-5): Gentle visual & audio introduction
+    // Easy (Q1-5): Gentle audio-to-glyph & recognition introduction
     makeCharToSound(singleItems[0], 1, 'easy', 1),
     makeSoundToChar(singleItems[1], 2, 'easy', 1),
     makeCharToSound(singleItems[2], 3, 'easy', 1),
     makeListenLetter(singleItems[3], 4, 'easy', 1),
-    makeSoundToChar(singleItems[4], 5, 'easy', 1),
+    makeSoundToChar(singleItems[4], 5, 'easy', 1, !isMatra),
 
-    // Medium (Q6-10): Active recall, matching 4 distinct items, speaking, listening
+    // Medium (Q6-10): Matching, visual discrimination, listening, speaking, guided stroke tracing / syllable assembly
     makeMatchLetters(matchSlice, 6, 'medium', 2),
     makeCharToSound(singleItems[5], 7, 'medium', 2),
     makeListenLetter(singleItems[6], 8, 'medium', 2),
     makeSpeakLetter(singleItems[7], 9, 'medium', 2),
-    makeSoundToChar(singleItems[8], 10, 'medium', 2),
+    isMatra
+      ? makeSyllableAssembly(singleItems[8], 10, 'medium', 2)
+      : makeStrokeTracing(singleItems[8], 10, 'medium', 2),
 
-    // Hard (Q11-15): Anchor words, audio-only recall, speaking
-    makeCharToSound(singleItems[9], 11, 'hard', 3),
-    isMatra ? makeSoundToChar(singleItems[10], 12, 'hard', 3) : makeAnchorWordQuestion(singleItems[10], 12, 'hard', 3),
+    // Hard (Q11-15): Visual discrimination, anchor words / syllable assembly, audio recall, speaking
+    makeSoundToChar(singleItems[9], 11, 'hard', 3, !isMatra),
+    isMatra ? makeSyllableAssembly(singleItems[10], 12, 'hard', 3) : makeAnchorWordQuestion(singleItems[10], 12, 'hard', 3),
     makeListenLetter(singleItems[11], 13, 'hard', 3),
     isMatra ? makeCharToSound(singleItems[12], 14, 'hard', 3) : makeAnchorWordQuestion(singleItems[12], 14, 'hard', 3),
     makeSpeakLetter(singleItems[13], 15, 'hard', 3),
@@ -1280,6 +1462,54 @@ function buildSmallWordsLesson({ pack, langId, preferredLang }) {
     }
   }
 
+  const makeWordAssembly = (item, idx, tier, difficulty) => {
+    const meaning = localizeWordMeaning(item)
+    const parts = Array.isArray(item.parts) && item.parts.length >= 2 ? item.parts : null
+    if (!parts) {
+      return makeWordBankSmall(item, idx, tier, difficulty)
+    }
+    const distractorParts = cryptoShuffle(
+      words
+        .filter((other) => other.word !== item.word)
+        .flatMap((other) => other.parts || [])
+        .filter((p) => p?.char && !parts.some((tp) => tp.char === p.char))
+    )
+    const seenChars = new Set(parts.map((p) => p.char))
+    const extras = []
+    for (const dp of distractorParts) {
+      if (!seenChars.has(dp.char)) {
+        seenChars.add(dp.char)
+        extras.push({ char: dp.char, roman: dp.roman })
+      }
+      if (extras.length >= 2) break
+    }
+    const tilePool = cryptoShuffle([
+      ...parts.map((p) => ({ char: p.char, roman: p.roman })),
+      ...extras,
+    ])
+    return {
+      id: `${topicId}-wasm-${idx}-${Date.now().toString(36)}`,
+      targetItemKey: `word:${item.word}`,
+      type: 'syllable-assembly',
+      assemblyMode: 'word',
+      category: 'writing',
+      difficulty,
+      tier,
+      word: item.word,
+      targetWord: item.word,
+      translation: item.translation,
+      localizedMeaning: meaning,
+      pronunciation: item.pronunciation,
+      audioText: item.word,
+      prompt: getScriptPrompt('word_assembly', preferredLang, meaning, item.pronunciation),
+      expectedParts: parts.map((p) => p.char),
+      tilePool,
+      correctAnswer: item.word,
+      hint: parts.map((p) => `${p.char} (${p.roman})`).join(' + '),
+      xp: 20,
+    }
+  }
+
   const passageList = pack.miniPassages || []
   const chosenPassage = passageList[Math.floor(Math.random() * passageList.length)] || passageList[0]
 
@@ -1311,12 +1541,12 @@ function buildSmallWordsLesson({ pack, langId, preferredLang }) {
     makeListenWord(w[3], 4, 'easy', 1),
     makeDecodeWordMCQ(w[4], 5, 'easy', 1),
 
-    // Medium (Q6-10): Match 4 unique small words, active recall, speaking, listening, word bank
+    // Medium (Q6-10): Match 4 unique small words, active recall, speaking, listening, syllable/letter assembly
     makeMatchWords(matchSlice, 6, 'medium', 2),
     makeMeaningToSmallWordMCQ(w[5], 7, 'medium', 2),
     makeSpeakWord(w[6], 8, 'medium', 2),
     makeListenWord(w[7], 9, 'medium', 2),
-    makeWordBankSmall(w[8], 10, 'medium', 2),
+    makeWordAssembly(w[8], 10, 'medium', 2),
 
     // Hard (Q11-15): Question lessons built on those small words (short fill-in-the-blank + mini reading)
     makeFillSmallWord(w[9], 11, 'hard', 3),

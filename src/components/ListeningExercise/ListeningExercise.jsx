@@ -20,6 +20,7 @@ import AudioButton from '../AudioButton/AudioButton'
 import { ttsService, AUDIO_STATE } from '../../services/audio/AudioService'
 import { Headphones, Sparkles, AlertCircle, Eye } from 'lucide-react'
 import { useTheme } from '../../services/themeContext'
+import { getPronunciationForText } from '../../utils/indicTransliterator'
 
 export default function ListeningExercise({
   prompt,
@@ -34,6 +35,8 @@ export default function ListeningExercise({
   disabled = false,
   level = 2,        // 1 | 2 | 3 | 4
   comprehensionQuestion,
+  showPronunciation = true,
+  vocabPronMap = null,
 }) {
   const { t } = useTheme()
   // Support both field names
@@ -235,6 +238,8 @@ export default function ListeningExercise({
             cardStyle = 'border-[#2F9E69] bg-emerald-100 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 font-bold'
           }
 
+          const optionPron = showPronunciation ? getPronunciationForText(option, languageId, vocabPronMap) : ''
+
           return (
             <motion.button
               key={index}
@@ -243,9 +248,14 @@ export default function ListeningExercise({
               disabled={showResult || disabled}
               whileHover={!showResult && !disabled ? { scale: 1.02, y: -1 } : {}}
               whileTap={!showResult && !disabled ? { scale: 0.98 } : {}}
-              className={`p-4 rounded-2xl border-2 text-center text-base font-bold transition-all ${cardStyle} ${showResult || disabled ? 'cursor-default' : 'cursor-pointer'}`}
+              className={`p-4 rounded-2xl border-2 text-center text-base font-bold transition-all flex flex-col items-center justify-center gap-0.5 ${cardStyle} ${showResult || disabled ? 'cursor-default' : 'cursor-pointer'}`}
             >
-              {option}
+              <span>{option}</span>
+              {optionPron && (
+                <span className="text-[11px] font-semibold text-[#0B8F62] dark:text-emerald-300/90 opacity-90">
+                  {optionPron}
+                </span>
+              )}
             </motion.button>
           )
         })}
@@ -257,6 +267,11 @@ export default function ListeningExercise({
           <p className="text-xs text-[#77736B] dark:text-slate-400">
             {t('audio_text') || 'Audio Text'}:&nbsp;
             <span className="font-bold text-[#0B8F62] dark:text-[#34D399]">{textToSpeak}</span>
+            {getPronunciationForText(textToSpeak, languageId, vocabPronMap) && (
+              <span className="ml-1.5 text-[#77736B] dark:text-slate-300 font-semibold">
+                ({getPronunciationForText(textToSpeak, languageId, vocabPronMap)})
+              </span>
+            )}
           </p>
         </div>
       )}
