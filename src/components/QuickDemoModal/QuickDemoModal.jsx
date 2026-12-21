@@ -176,7 +176,7 @@ export default function QuickDemoModal({ isOpen, languageId = 'hi', onClose }) {
                 {current.options.map((opt) => {
                   const isPicked = selected === opt
                   const isRightOpt = opt === current.meaning
-                  let cls = 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#25231F] dark:text-white hover:border-[#0B8F62]'
+                  let cls = 'border-slate-300/90 dark:border-slate-700 bg-white dark:bg-slate-800 text-[#25231F] dark:text-white hover:border-[#0B8F62] shadow-2xs'
                   if (selected !== null) {
                     if (isRightOpt) cls = 'border-[#2F9E69] bg-emerald-100 dark:bg-emerald-950/70 text-emerald-950 dark:text-emerald-100'
                     else if (isPicked) cls = 'border-[#D84B42] bg-rose-100 dark:bg-rose-950/70 text-rose-950 dark:text-rose-100'

@@ -59,6 +59,8 @@ export default function RightSidebar({ onStreakClick }) {
         <form onSubmit={handleLiveTranslate} className="space-y-2">
           <div className="relative">
             <input
+              id="live-translator-input"
+              name="liveTranslatorQuery"
               type="text"
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}

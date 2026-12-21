@@ -919,8 +919,17 @@ export function sanitizeLanguageOptions(options = [], correctAnswer = '', langId
     }
   }
 
-  // Shuffle so correct answer isn't always first
-  return unique.slice(0, count).sort(() => Math.random() - 0.5)
+  // Deterministic hash-based ordering so correct answer isn't always first AND options never re-shuffle on React re-renders
+  const stableRank = (text) => {
+    const key = `${cleanAns || ''}::${text}`
+    let hash = 2166136261
+    for (let i = 0; i < key.length; i++) {
+      hash ^= key.charCodeAt(i)
+      hash = Math.imul(hash, 16777619)
+    }
+    return hash >>> 0
+  }
+  return unique.slice(0, count).sort((a, b) => stableRank(a) - stableRank(b))
 }
 
 export const TOPIC_NAMES_LOCALIZED = {

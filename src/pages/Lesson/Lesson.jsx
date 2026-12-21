@@ -579,11 +579,14 @@ if (cancelled) return
                       <div className="text-4xl md:text-5xl font-black text-[#25231F] dark:text-white tracking-wide">
                         {card.word}
                       </div>
-                      {showPronunciation && (card.pronunciation || getPronunciationForText(card.word, langCode, vocabPronMap)) && (
-                        <div className="text-sm font-bold text-[#0B8F62] dark:text-emerald-300">
-                          {card.pronunciation || getPronunciationForText(card.word, langCode, vocabPronMap)}
-                        </div>
-                      )}
+                      {showPronunciation &&
+                        card.pronunciation &&
+                        exercise.correctAnswer !== card.pronunciation &&
+                        !(exercise.options || []).includes(card.pronunciation) && (
+                          <div className="text-sm font-bold text-[#0B8F62] dark:text-emerald-300">
+                            {card.pronunciation}
+                          </div>
+                        )}
                       {Array.isArray(card.parts) && card.parts.length > 0 && (
                         <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                           {card.parts.map((part, pIdx) => (
@@ -641,7 +644,7 @@ if (cancelled) return
                             ? showResult
                               ? 'border-[#D84B42] bg-rose-100 text-rose-950 dark:bg-rose-950/70 dark:text-rose-100 dark:border-rose-400'
                               : 'border-[#0B8F62] bg-emerald-50 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 ring-2 ring-emerald-500/40 shadow-sm'
-                          : 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/50 dark:hover:border-emerald-400/70 text-[#25231F] dark:text-slate-100'
+                          : 'border-slate-300/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62] dark:hover:border-emerald-400/70 text-[#25231F] dark:text-slate-100 shadow-2xs'
                         }
                         ${showResult ? 'cursor-not-allowed' : 'cursor-pointer'}
                       `}
@@ -1023,7 +1026,7 @@ if (cancelled) return
                             ? showResult
                               ? 'border-[#D84B42] bg-rose-100 text-rose-950 dark:bg-rose-950/70 dark:text-rose-100 dark:border-rose-400 font-bold'
                               : 'border-[#0B8F62] bg-emerald-50 text-emerald-950 dark:bg-emerald-950/70 dark:text-emerald-100 dark:border-emerald-400 font-bold ring-2 ring-emerald-500/40 shadow-sm'
-                          : 'border-[#E8E6E0] dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62]/50 dark:hover:border-emerald-400/70 text-[#25231F] dark:text-slate-100'
+                          : 'border-slate-300/90 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-[#0B8F62] dark:hover:border-emerald-400/70 text-[#25231F] dark:text-slate-100 shadow-2xs'
                         }
                         ${showResult ? 'cursor-not-allowed' : 'cursor-pointer'}
                       `}
@@ -1289,17 +1292,19 @@ if (cancelled) return
                   className="p-4 rounded-2xl bg-white dark:bg-slate-900 border-2 border-[#E8E6E0] dark:border-slate-800 shadow-xs space-y-2"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xl md:text-2xl font-black text-[#25231F] dark:text-white leading-snug">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-lg md:text-xl font-black text-[#25231F] dark:text-white leading-snug break-words">
                         {item.word}
                       </p>
                       {pron && (
-                        <p className="text-sm font-bold text-[#0B8F62] dark:text-emerald-300">
+                        <p className="text-sm font-bold text-[#0B8F62] dark:text-emerald-300 break-words">
                           {pron}
                         </p>
                       )}
                     </div>
-                    <AudioButton text={item.word} languageId={langId} />
+                    <div className="shrink-0">
+                      <AudioButton text={item.word} languageId={langId} size="small" />
+                    </div>
                   </div>
                   <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                     <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200">

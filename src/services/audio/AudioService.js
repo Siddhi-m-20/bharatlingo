@@ -325,6 +325,14 @@ export class CentralAudioService {
       }
 
       audio.play().catch((err) => {
+        if (
+          this._activeId !== trackId ||
+          err?.name === 'AbortError' ||
+          /interrupted by a call to pause|aborted/i.test(err?.message || '')
+        ) {
+          resolve({ success: true, cancelled: true, provider: 'indic_tts' })
+          return
+        }
         reject(err)
       })
     })
@@ -373,6 +381,14 @@ export class CentralAudioService {
       }
 
       audio.play().catch((err) => {
+        if (
+          this._activeId !== trackId ||
+          err?.name === 'AbortError' ||
+          /interrupted by a call to pause|aborted/i.test(err?.message || '')
+        ) {
+          resolve({ success: true, cancelled: true, provider: 'indic_tts' })
+          return
+        }
         reject(err)
       })
     })
@@ -497,8 +513,17 @@ export class CentralAudioService {
     // Tier 1: Primary Server / Middleware Indic-TTS API (/api/tts with Disk/Memory Caching)
     try {
       const result = await this._playViaIndicTts(cleanText, cleanLang, rate, trackId, onEnd)
-      return { success: true, provider: result.provider }
+      return { success: true, provider: result.provider, cancelled: Boolean(result.cancelled) }
     } catch (indicErr) {
+      // If superseded by a newer speak() call or benign pause interruption, exit silently without cascading fallbacks
+      if (
+        this._activeId !== trackId ||
+        indicErr?.name === 'AbortError' ||
+        /interrupted by a call to pause|aborted/i.test(indicErr?.message || '')
+      ) {
+        return { success: true, cancelled: true }
+      }
+
       if (import.meta.env?.DEV) {
         console.warn(`[TTS] Backend /api/tts failed (${indicErr.message}). Attempting Direct Indic Cloud Audio...`)
       }
@@ -508,6 +533,14 @@ export class CentralAudioService {
         const directResult = await this._playViaDirectIndicAudio(cleanText, cleanLang, rate, trackId, onEnd)
         return { success: true, provider: directResult.provider }
       } catch (directErr) {
+        if (
+          this._activeId !== trackId ||
+          directErr?.name === 'AbortError' ||
+          /interrupted by a call to pause|aborted/i.test(directErr?.message || '')
+        ) {
+          return { success: true, cancelled: true }
+        }
+
         if (import.meta.env?.DEV) {
           console.warn(`[TTS] Direct Indic stream failed (${directErr.message}). Attempting Browser Speech fallback...`)
         }

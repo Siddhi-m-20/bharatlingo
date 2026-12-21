@@ -104,6 +104,11 @@ function buildCrossLingualVocabIndex() {
   }
 }
 
+// Escape regex special characters for whole-word boundary matching
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 // Find translation of an English meaning into preferred language
 export function translateMeaning(meaning, preferredLang) {
   if (!meaning || preferredLang === 'en') return meaning
@@ -111,30 +116,50 @@ export function translateMeaning(meaning, preferredLang) {
 
   const raw = String(meaning).trim()
   const lower = raw.toLowerCase()
-  const cleanMeaning = lower.split('/')[0].trim()
+  const parts = lower.split('/').map((p) => p.trim()).filter(Boolean)
+  const cleanMeaning = parts[0] || lower
 
-  // 1. Direct dictionary match
-  const entry = dictionary.find((d) => {
+  // 1. Exact dictionary match (full string or exact slash-separated synonym — never substring!)
+  const exactDictEntry = dictionary.find((d) => {
     const enVal = d.translations['en']?.toLowerCase()
     if (!enVal) return false
-    return enVal === lower || enVal === cleanMeaning || enVal.includes(cleanMeaning) || lower.includes(enVal)
+    const dictParts = enVal.split('/').map((p) => p.trim()).filter(Boolean)
+    return (
+      enVal === lower ||
+      enVal === cleanMeaning ||
+      dictParts.includes(lower) ||
+      dictParts.includes(cleanMeaning) ||
+      parts.some((p) => dictParts.includes(p))
+    )
   })
-  if (entry && entry.translations[preferredLang]) {
-    return entry.translations[preferredLang]
+  if (exactDictEntry && exactDictEntry.translations[preferredLang]) {
+    return exactDictEntry.translations[preferredLang]
   }
 
-  // 2. Cross-lingual curriculum lookup
+  // 2. Exact cross-lingual curriculum lookup
   if (crossLingualVocabMap[lower]?.[preferredLang]) {
     return crossLingualVocabMap[lower][preferredLang]
   }
   if (crossLingualVocabMap[cleanMeaning]?.[preferredLang]) {
     return crossLingualVocabMap[cleanMeaning][preferredLang]
   }
+  for (const p of parts) {
+    if (crossLingualVocabMap[p]?.[preferredLang]) {
+      return crossLingualVocabMap[p][preferredLang]
+    }
+  }
 
-  // 3. Substring match in crossLingualVocabMap
-  for (const [key, langMap] of Object.entries(crossLingualVocabMap)) {
-    if (key.includes(cleanMeaning) || cleanMeaning.includes(key)) {
-      if (langMap[preferredLang]) return langMap[preferredLang]
+  // 3. Whole-word boundary match ONLY (prevents 'tree' matching 'street' or 'no' matching 'afternoon')
+  if (cleanMeaning.length >= 4) {
+    const meaningWordRe = new RegExp(`\\b${escapeRegExp(cleanMeaning)}\\b`, 'i')
+    for (const [key, langMap] of Object.entries(crossLingualVocabMap)) {
+      if (key.length < 4 || !langMap[preferredLang]) continue
+      if (meaningWordRe.test(key)) {
+        const keyParts = key.split('/').map((p) => p.trim())
+        if (keyParts.includes(cleanMeaning)) {
+          return langMap[preferredLang]
+        }
+      }
     }
   }
 

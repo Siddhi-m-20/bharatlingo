@@ -13,7 +13,7 @@
  * 5. Transparent empty states without mock numbers.
  */
 
-import { useEffect, useState, useCallback, useMemo } from 'react'
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { useAuth, hasUserCompletedOnboarding, hasUserCompletedAssessment } from '../../services/auth'
@@ -118,9 +118,12 @@ export default function Dashboard() {
   }, [t])
 
   // ── 1. Fetch & Hydrate Dashboard Data ───────────────────────────────────────
+  const hasLoadedOnceRef = useRef(false)
   const loadAdaptiveDashboard = useCallback(async () => {
     if (!user?.learningLanguage) return
-    setLoading(true)
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true)
+    }
     setLessonError(null)
 
     const langId = user.learningLanguage || 'hi'
@@ -160,24 +163,28 @@ export default function Dashboard() {
       console.warn('[Dashboard] Failed to load adaptive lesson:', err)
       setLessonError(err?.message || 'Unable to generate personalized lesson')
     } finally {
+      hasLoadedOnceRef.current = true
       setLoading(false)
     }
   }, [user?.learningLanguage, user?.preferredLanguage, user?.level, user?.goal, user?.id])
 
+  const onboardingDone = hasUserCompletedOnboarding(user)
+  const assessmentDone = hasUserCompletedAssessment(user)
+
   useEffect(() => {
     if (!user) return
 
-    if (!hasUserCompletedOnboarding(user)) {
+    if (!onboardingDone) {
       navigate('/onboarding', { replace: true })
       return
     }
 
-    if (!hasUserCompletedAssessment(user)) {
+    if (!assessmentDone) {
       navigate('/assessment', { replace: true })
       return
     }
 
-    // Check if user just completed placement assessment
+    // Check if user just completed level check
     const justAssessed = sessionStorage.getItem('bharatlingo_just_assessed')
     if (justAssessed && user.learningPlan) {
       setShowPlanBanner(true)
@@ -185,7 +192,7 @@ export default function Dashboard() {
     }
 
     loadAdaptiveDashboard()
-  }, [user, navigate, loadAdaptiveDashboard])
+  }, [user?.id, onboardingDone, assessmentDone, navigate, loadAdaptiveDashboard])
 
   // ── 2. Real Metrics Aggregation ───────────────────────────────────────────
   // Completed lessons count (language-specific if available, fallback to total array)

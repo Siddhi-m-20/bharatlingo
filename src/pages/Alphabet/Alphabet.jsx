@@ -207,7 +207,7 @@ export default function Alphabet() {
             </p>
           </div>
           <div className="absolute right-6 -bottom-6 text-8xl md:text-9xl opacity-20 select-none font-bold">
-            अ
+            {scriptData.vowels?.[0]?.char || 'अ'}
           </div>
         </div>
 

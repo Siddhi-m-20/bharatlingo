@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { getLessonsForLanguage } from '../src/data/lessons/index.js'
+import { getLessonsForLanguage, translateMeaning } from '../src/data/lessons/index.js'
 import { getAssessmentQuestions } from '../src/data/questions/index.js'
+import { sanitizeLanguageOptions } from '../src/data/translations.js'
 
 const LANGUAGE_IDS = ['hi', 'mr', 'ta', 'te', 'bn', 'pa', 'gu', 'en']
 const SUPPORTED_TYPES = new Set([
@@ -76,3 +77,21 @@ for (const languageId of LANGUAGE_IDS) {
     }
   })
 }
+
+test('translateMeaning never suffers substring corruption (Tree vs Street, Good afternoon vs No)', () => {
+  const treeMr = translateMeaning('Tree', 'mr')
+  assert.notEqual(treeMr, 'रस्ता / मार्ग')
+  assert.notEqual(treeMr, 'रस्ता')
+
+  const afternoonMr = translateMeaning('Good afternoon', 'mr')
+  assert.notEqual(afternoonMr, 'नाही')
+})
+
+test('sanitizeLanguageOptions returns deterministic stable order across re-renders', () => {
+  const opts = ['வணக்கம்', 'நன்றி', 'தயவுசெய்து', 'காலை வணக்கம்']
+  const run1 = sanitizeLanguageOptions(opts, 'வணக்கம்', 'ta')
+  const run2 = sanitizeLanguageOptions(opts, 'வணக்கம்', 'ta')
+  const run3 = sanitizeLanguageOptions(opts, 'வணக்கம்', 'ta')
+  assert.deepEqual(run1, run2)
+  assert.deepEqual(run2, run3)
+})

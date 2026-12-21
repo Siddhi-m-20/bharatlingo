@@ -14,6 +14,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ttsService, AUDIO_STATE } from '../../services/audio/AudioService'
+import { useTheme } from '../../services/themeContext'
 
 // ── Waveform bars animation ──────────────────────────────────────────────────
 function Waveform({ active }) {
@@ -64,6 +65,7 @@ export default function AudioButton({
   className = '',
   onStateChange,
 }) {
+  const { t } = useTheme()
   const [audioState, setAudioState] = useState(AUDIO_STATE.IDLE)
   const mountedRef = useRef(true)
   const autoPlayedRef = useRef(false)
@@ -214,17 +216,17 @@ export default function AudioButton({
   const isCompleted = audioState === AUDIO_STATE.COMPLETED
 
   const buttonContent = () => {
-    if (isLoading)   return <><Spinner /><span>Generating audio...</span></>
-    if (isPlaying)   return <><Waveform active /><span>Playing...</span></>
-    if (isError)     return <><RetryIcon size={16} /><span>Retry Audio</span></>
-    if (isCompleted) return <><ReplayIcon size={16} /><span>Replay</span></>
-    return <><SpeakerIcon size={16} /><span>{label || 'Listen'}</span></>
+    if (isLoading)   return <><Spinner /><span>{t('audio_generating') || 'Loading...'}</span></>
+    if (isPlaying)   return <><Waveform active /><span>{t('audio_playing') || 'Playing...'}</span></>
+    if (isError)     return <><RetryIcon size={16} /><span>{t('audio_retry') || 'Retry'}</span></>
+    if (isCompleted) return <><ReplayIcon size={16} /><span>{t('audio_replay') || 'Replay'}</span></>
+    return <><SpeakerIcon size={16} /><span>{label || t('audio_listen') || 'Listen'}</span></>
   }
 
   const buttonStyle = () => {
     if (isError)   return 'bg-[#F39A45]/10 border-[#F39A45] text-[#D0731D] hover:bg-[#F39A45]/20'
     if (isPlaying) return 'bg-[#0B8F62] border-[#0B8F62] text-white ring-4 ring-[#0B8F62]/20'
-    return 'bg-white border-[#0B8F62] text-[#0B8F62] hover:bg-[#0B8F62]/10'
+    return 'bg-white dark:bg-slate-800 border-[#0B8F62] text-[#0B8F62] dark:text-emerald-300 hover:bg-[#0B8F62]/10'
   }
 
   return (

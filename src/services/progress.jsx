@@ -176,38 +176,45 @@ export function ProgressProvider({ children }) {
   }
 
   // Atomic Streak Freeze equip (30 Gems -> +1 Freeze, max 2)
+  // Computes outcome synchronously from authoritative state so UI toasts update immediately under React 18 batching.
   const equipStreakFreeze = () => {
     if (!updateUser) return { ok: false, reason: 'no-user' }
-    let outcome = { ok: false, reason: 'insufficient-gems' }
+    const currentGems = user?.gems !== undefined ? Number(user.gems) : gems
+    const currentFreezes = user?.streakFreezes !== undefined
+      ? Math.max(0, Math.min(MAX_STREAK_FREEZES, Number(user.streakFreezes) || 0))
+      : streakFreezes
+
+    if (currentFreezes >= MAX_STREAK_FREEZES) {
+      return { ok: false, reason: 'max-equipped' }
+    }
+    if (currentGems < STREAK_FREEZE_COST_GEMS) {
+      return { ok: false, reason: 'insufficient-gems' }
+    }
+
+    const nextGems = currentGems - STREAK_FREEZE_COST_GEMS
+    const nextFreezes = currentFreezes + 1
+
+    setGems(nextGems)
+    setStreakFreezes(nextFreezes)
+    try {
+      localStorage.setItem(`bharatlingo_streak_freezes_${user?.id || 'guest'}`, String(nextFreezes))
+    } catch {}
+
     updateUser((currentUser) => {
-      const currentGems = currentUser.gems !== undefined ? Number(currentUser.gems) : 0
-      const currentFreezes = currentUser.streakFreezes !== undefined
+      const latestGems = currentUser.gems !== undefined ? Number(currentUser.gems) : currentGems
+      const latestFreezes = currentUser.streakFreezes !== undefined
         ? Math.max(0, Math.min(MAX_STREAK_FREEZES, Number(currentUser.streakFreezes) || 0))
-        : streakFreezes
-
-      if (currentFreezes >= MAX_STREAK_FREEZES) {
-        outcome = { ok: false, reason: 'max-equipped' }
+        : currentFreezes
+      if (latestFreezes >= MAX_STREAK_FREEZES || latestGems < STREAK_FREEZE_COST_GEMS) {
         return {}
       }
-      if (currentGems < STREAK_FREEZE_COST_GEMS) {
-        outcome = { ok: false, reason: 'insufficient-gems' }
-        return {}
-      }
-
-      const nextGems = currentGems - STREAK_FREEZE_COST_GEMS
-      const nextFreezes = currentFreezes + 1
-      setGems(nextGems)
-      setStreakFreezes(nextFreezes)
-      try {
-        localStorage.setItem(`bharatlingo_streak_freezes_${currentUser.id || 'guest'}`, String(nextFreezes))
-      } catch {}
-      outcome = { ok: true, gems: nextGems, streakFreezes: nextFreezes }
       return {
-        gems: nextGems,
-        streakFreezes: nextFreezes,
+        gems: latestGems - STREAK_FREEZE_COST_GEMS,
+        streakFreezes: latestFreezes + 1,
       }
     })
-    return outcome
+
+    return { ok: true, gems: nextGems, streakFreezes: nextFreezes }
   }
 
   // Dynamic consecutive day streak calculation with automatic Streak Freeze protection

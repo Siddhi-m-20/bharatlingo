@@ -105,7 +105,7 @@ export const tamilLessons = [
   {
     id: 'ta-numbers',
     name: 'Numbers 1 to 10',
-    nameNative: 'எண்கள் ۱-۱۰',
+    nameNative: 'எண்கள் 1–10',
     unit: 'Unit 2: Daily Life',
     order: 3,
     vocabulary: [

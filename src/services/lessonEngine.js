@@ -96,13 +96,15 @@ function prioritizeFreshWords(items, recentSet) {
 }
 
 // ── Merge Seed + Expanded Multi-Level Vocabulary ─────────────────────────────
-function getMergedVocabPool(seedLessons, langId) {
+function getMergedVocabPool(seedLessons, langId, tier = 'beginner') {
   const expanded = getExpandedVocabForLanguage(langId)
   const seed = seedLessons.flatMap((l) => l.vocabulary || [])
+  // Beginner topics should prefer foundational seed vocabulary before Intermediate/Advanced expansions
+  const orderedSource = tier === 'beginner' ? [...seed, ...expanded] : [...expanded, ...seed]
   const merged = []
   const seen = new Set()
 
-  for (const item of [...expanded, ...seed]) {
+  for (const item of orderedSource) {
     if (item?.word && item?.translation && !seen.has(item.word)) {
       seen.add(item.word)
       merged.push(item)
@@ -111,48 +113,69 @@ function getMergedVocabPool(seedLessons, langId) {
   return merged
 }
 
-function extractVocabForTopic(seedLessons, topicId, langId = 'hi', tier = null) {
+function extractVocabForTopic(seedLessons, topicId, langId = 'hi', tier = 'beginner') {
   const expandedExact = getExpandedVocabForLanguage(langId, { topicId })
   const pattern = TOPIC_KEYWORDS[topicId] || TOPIC_KEYWORDS.everyday
-  const matched = []
+  const exactMatched = []
   const seen = new Set()
 
-  for (const v of expandedExact) {
-    if (v?.word && v?.translation && !seen.has(v.word)) {
-      seen.add(v.word)
-      matched.push(v)
+  // 1. Seed lessons explicitly matching this topicId (e.g. 'ta-greetings', 'hi-food') come FIRST!
+  for (const lesson of seedLessons) {
+    if (!lesson.vocabulary) continue
+    const lessonMatchesId =
+      lesson.id === `${langId}-${topicId}` ||
+      String(lesson.id || '').endsWith(`-${topicId}`) ||
+      lesson.topicId === topicId
+    if (lessonMatchesId) {
+      for (const v of lesson.vocabulary) {
+        if (v?.word && v?.translation && !seen.has(v.word)) {
+          seen.add(v.word)
+          exactMatched.push(v)
+        }
+      }
     }
   }
 
+  // 2. Expanded topic-specific vocabulary
+  for (const v of expandedExact) {
+    if (v?.word && v?.translation && !seen.has(v.word)) {
+      seen.add(v.word)
+      exactMatched.push(v)
+    }
+  }
+
+  // 3. Keyword-matched vocabulary across seed lessons
   for (const lesson of seedLessons) {
     if (!lesson.vocabulary) continue
     for (const v of lesson.vocabulary) {
       const text = `${v.word} ${v.translation} ${v.example || ''}`.toLowerCase()
       if (pattern.test(text) && !seen.has(v.word)) {
         seen.add(v.word)
-        matched.push(v)
+        exactMatched.push(v)
       }
     }
   }
 
-  // Tier-prioritized supplementation so we ALWAYS have 24+ rich unique items
-  const allMerged = getMergedVocabPool(seedLessons, langId)
+  // 4. Tier-matched supplemental vocabulary (kept separate so exact topic words stay in Intro + Easy slots!)
+  const supplemental = []
+  const allMerged = getMergedVocabPool(seedLessons, langId, tier)
   if (tier) {
     for (const v of allMerged) {
-      if (v.tier === tier && !seen.has(v.word)) {
+      const isMatchingTier = tier === 'beginner' ? (!v.tier || v.tier === 'beginner') : v.tier === tier
+      if (isMatchingTier && !seen.has(v.word)) {
         seen.add(v.word)
-        matched.push(v)
+        supplemental.push(v)
       }
     }
   }
   for (const v of allMerged) {
     if (!seen.has(v.word)) {
       seen.add(v.word)
-      matched.push(v)
+      supplemental.push(v)
     }
   }
 
-  return matched
+  return { exactMatched, supplemental }
 }
 
 // ── Intelligent Concept Prerequisite Selection ───────────────────────────────
@@ -400,20 +423,23 @@ export function generateAdaptiveLesson({
 
   // 3. Build randomized, anti-recent-session vocabulary pool (Seed + Expanded multi-level bank)
   const seedLessons = getLessonsForLanguage(langId, preferredLang) || []
-  const allMergedVocab = getMergedVocabPool(seedLessons, langId)
+  const allMergedVocab = getMergedVocabPool(seedLessons, langId, resolvedTier)
   const recentSet = new Set(getRecentSessionWords(langId))
 
-  const rawTopicVocab = topic.isInfinite
-    ? allMergedVocab.filter((v) => !resolvedTier || resolvedTier === 'beginner' || v.tier === resolvedTier || v.tier === 'intermediate')
-    : extractVocabForTopic(seedLessons, topic.id, langId, resolvedTier)
-
-  // Prioritize topic-matched fresh words first, then fresh merged words, ensuring plenty of unique items
-  const topicWordSet = new Set(rawTopicVocab.slice(0, 14).map((v) => v.word))
-  const prioritizedTopic = prioritizeFreshWords(rawTopicVocab.slice(0, 16), recentSet)
-  const prioritizedRest = prioritizeFreshWords(
-    allMergedVocab.filter((v) => !topicWordSet.has(v.word)),
-    recentSet
-  )
+  let prioritizedTopic = []
+  let prioritizedRest = []
+  if (topic.isInfinite) {
+    const tierPool = allMergedVocab.filter(
+      (v) => !resolvedTier || resolvedTier === 'beginner' || v.tier === resolvedTier || v.tier === 'intermediate'
+    )
+    prioritizedTopic = prioritizeFreshWords(tierPool, recentSet)
+    prioritizedRest = prioritizeFreshWords(allMergedVocab, recentSet)
+  } else {
+    const { exactMatched, supplemental } = extractVocabForTopic(seedLessons, topic.id, langId, resolvedTier)
+    // Shuffle exact topic words among themselves so the topic's TRUE vocabulary ALWAYS leads Intro + Easy slots!
+    prioritizedTopic = prioritizeFreshWords(exactMatched, recentSet)
+    prioritizedRest = prioritizeFreshWords(supplemental, recentSet)
+  }
 
   const uniqueVocab = []
   const seenWords = new Set()
@@ -648,7 +674,12 @@ export function generateAdaptiveLesson({
     const mixedTopicId = masteredConcept?.id?.replace(/^concept-/, '')
     const mixedCandidates = mixedTopicId === 'script_words'
       ? (SCRIPT_FOUNDATION_PACKS[langId]?.smallWords || [])
-      : (mixedTopicId ? extractVocabForTopic(seedLessons, mixedTopicId, langId) : [])
+      : (mixedTopicId
+          ? (() => {
+              const { exactMatched, supplemental } = extractVocabForTopic(seedLessons, mixedTopicId, langId, resolvedTier)
+              return [...exactMatched, ...supplemental]
+            })()
+          : [])
     const mixedVocab = mixedCandidates.find((v) => v?.word && !usedWords.has(v.word)) || null
 
     if (mixedVocab) {
