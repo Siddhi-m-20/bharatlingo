@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link } from 'react-router-dom'
-import { Volume2 } from 'lucide-react'
+import { Volume2, Play } from 'lucide-react'
 import Button from '../../components/Button'
 import BharatLingoLogo from '../../components/Logo/BharatLingoLogo'
 import BharatMascot from '../../components/Mascot/BharatMascot'
+import QuickDemoModal from '../../components/QuickDemoModal/QuickDemoModal'
 import { languages, getGreetingByLanguageId, TOTAL_LANGUAGES_COUNT } from '../../data/languages'
 import { ttsService, AUDIO_STATE } from '../../services/audio/AudioService'
 import { useTheme } from '../../services/themeContext'
@@ -14,6 +15,7 @@ export default function Welcome() {
   const { tEn: t } = useTheme()
   const [selectedLangId, setSelectedLangId] = useState('hi')
   const [isSpeaking, setIsSpeaking] = useState(false)
+  const [showDemo, setShowDemo] = useState(false)
 
   const currentGreeting = getGreetingByLanguageId(selectedLangId)
 
@@ -71,14 +73,22 @@ export default function Welcome() {
                 {t('welcome_subtitle')}
               </p>
 
-              <div className="flex flex-col sm:flex-row gap-3 pt-2">
+              <div className="flex flex-col sm:flex-row flex-wrap gap-3 pt-2">
                 <Link to="/signup">
                   <Button size="large" className="w-full sm:w-auto font-black shadow-lg shadow-[#0B8F62]/30 px-7 py-3 text-base">
                     {t('get_started_free')}
                   </Button>
                 </Link>
+                <button
+                  type="button"
+                  onClick={() => setShowDemo(true)}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-black text-base bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 border-2 border-amber-400/70 text-amber-800 dark:text-amber-200 transition-all cursor-pointer shadow-xs"
+                >
+                  <Play size={16} fill="currentColor" />
+                  <span>Try 30-Sec Lesson</span>
+                </button>
                 <Link to="/login">
-                  <Button variant="outline" size="large" className="w-full sm:w-auto font-bold px-7 py-3 text-base border-2">
+                  <Button variant="outline" size="large" className="w-full sm:w-auto font-bold px-6 py-3 text-base border-2">
                     {t('i_already_have_account')}
                   </Button>
                 </Link>
@@ -195,6 +205,12 @@ export default function Welcome() {
       <footer className="p-3 sm:p-4 text-center text-[#77736B] dark:text-slate-500 text-xs shrink-0">
         <p>{t('copyright_footer')}</p>
       </footer>
+
+      <QuickDemoModal
+        isOpen={showDemo}
+        languageId={selectedLangId}
+        onClose={() => setShowDemo(false)}
+      />
     </div>
   )
 }

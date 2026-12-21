@@ -2,6 +2,12 @@ import { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useAuth } from './auth'
 import { recordLessonCompletion, syncStreakToDatabase, recordAchievementUnlock } from './dbService'
 import { updateQuestProgress, checkAchievementEligibility, computeStreak } from './rewardEngine'
+import {
+  STREAK_FREEZE_COST_GEMS,
+  MAX_STREAK_FREEZES,
+  formatLocalDate,
+  evaluateDailyStreakWithFreeze,
+} from './streakFreezeService'
 
 const ProgressContext = createContext(null)
 
@@ -22,6 +28,15 @@ const DEFAULT_QUESTS = [
 export function ProgressProvider({ children }) {
   const { user, updateUser } = useAuth()
   const [gems, setGems] = useState(() => (user?.gems !== undefined ? Number(user.gems) : 0))
+  const [streakFreezes, setStreakFreezes] = useState(() => {
+    if (user?.streakFreezes !== undefined) return Math.max(0, Math.min(MAX_STREAK_FREEZES, Number(user.streakFreezes) || 0))
+    try {
+      const saved = localStorage.getItem(`bharatlingo_streak_freezes_${user?.id || 'guest'}`)
+      return saved ? Math.max(0, Math.min(MAX_STREAK_FREEZES, Number(saved) || 0)) : 0
+    } catch {
+      return 0
+    }
+  })
   const [currentLesson, setCurrentLesson] = useState(null)
   const [lessonProgress, setLessonProgress] = useState(0)
   const [quests, setQuests] = useState(() => (user?.activeQuests && Array.isArray(user.activeQuests) && user.activeQuests.length > 0 ? user.activeQuests : DEFAULT_QUESTS))
@@ -36,6 +51,10 @@ export function ProgressProvider({ children }) {
     if (user?.gems !== undefined) {
       const nextGems = Number(user.gems)
       setGems((prev) => (prev === nextGems ? prev : nextGems))
+    }
+    if (user?.streakFreezes !== undefined) {
+      const nextFreezes = Math.max(0, Math.min(MAX_STREAK_FREEZES, Number(user.streakFreezes) || 0))
+      setStreakFreezes((prev) => (prev === nextFreezes ? prev : nextFreezes))
     }
     if (user?.activeQuests && Array.isArray(user.activeQuests) && user.activeQuests.length > 0) {
       questsRef.current = user.activeQuests
@@ -156,37 +175,69 @@ export function ProgressProvider({ children }) {
     if (q.rewardGems) addGems(q.rewardGems)
   }
 
-  // Dynamic consecutive day streak calculation with freeze support
-  const updateStreak = () => {
-    if (!updateUser) return { increased: false, newStreak: 1 }
-
-    const todayStr = getLocalDateString(new Date())
-    const yesterday = new Date()
-    yesterday.setDate(yesterday.getDate() - 1)
-    const yesterdayStr = getLocalDateString(yesterday)
-
-    let finalResult = { increased: false, newStreak: 1 }
-
+  // Atomic Streak Freeze equip (30 Gems -> +1 Freeze, max 2)
+  const equipStreakFreeze = () => {
+    if (!updateUser) return { ok: false, reason: 'no-user' }
+    let outcome = { ok: false, reason: 'insufficient-gems' }
     updateUser((currentUser) => {
-      const lastActive = currentUser.lastActiveDate
-      let newStreak = Number(currentUser.streak) || 0
-      let increased = false
+      const currentGems = currentUser.gems !== undefined ? Number(currentUser.gems) : 0
+      const currentFreezes = currentUser.streakFreezes !== undefined
+        ? Math.max(0, Math.min(MAX_STREAK_FREEZES, Number(currentUser.streakFreezes) || 0))
+        : streakFreezes
 
-      if (!lastActive) {
-        newStreak = 1
-        increased = true
-      } else if (lastActive === todayStr) {
-        newStreak = Math.max(1, Number(currentUser.streak) || 1)
-        increased = false
-      } else if (lastActive === yesterdayStr) {
-        newStreak = (Number(currentUser.streak) || 0) + 1
-        increased = true
-      } else {
-        newStreak = 1
-        increased = true
+      if (currentFreezes >= MAX_STREAK_FREEZES) {
+        outcome = { ok: false, reason: 'max-equipped' }
+        return {}
+      }
+      if (currentGems < STREAK_FREEZE_COST_GEMS) {
+        outcome = { ok: false, reason: 'insufficient-gems' }
+        return {}
       }
 
-      finalResult = { increased, newStreak }
+      const nextGems = currentGems - STREAK_FREEZE_COST_GEMS
+      const nextFreezes = currentFreezes + 1
+      setGems(nextGems)
+      setStreakFreezes(nextFreezes)
+      try {
+        localStorage.setItem(`bharatlingo_streak_freezes_${currentUser.id || 'guest'}`, String(nextFreezes))
+      } catch {}
+      outcome = { ok: true, gems: nextGems, streakFreezes: nextFreezes }
+      return {
+        gems: nextGems,
+        streakFreezes: nextFreezes,
+      }
+    })
+    return outcome
+  }
+
+  // Dynamic consecutive day streak calculation with automatic Streak Freeze protection
+  const updateStreak = () => {
+    if (!updateUser) return { increased: false, newStreak: 1, freezeConsumed: false }
+
+    const todayStr = formatLocalDate(new Date())
+    let finalResult = { increased: false, newStreak: 1, freezeConsumed: false }
+
+    updateUser((currentUser) => {
+      const currentFreezes = currentUser.streakFreezes !== undefined
+        ? Math.max(0, Math.min(MAX_STREAK_FREEZES, Number(currentUser.streakFreezes) || 0))
+        : streakFreezes
+
+      const evaluated = evaluateDailyStreakWithFreeze({
+        currentStreak: currentUser.streak,
+        lastActiveDate: currentUser.lastActiveDate,
+        streakFreezes: currentFreezes,
+        todayStr,
+      })
+
+      const { newStreak, increased, freezeConsumed, remainingFreezes } = evaluated
+      finalResult = { increased, newStreak, freezeConsumed }
+
+      if (freezeConsumed) {
+        setStreakFreezes(remainingFreezes)
+        try {
+          localStorage.setItem(`bharatlingo_streak_freezes_${currentUser.id || 'guest'}`, String(remainingFreezes))
+        } catch {}
+      }
 
       const updatedAchievements = [...(currentUser.achievements || [])]
       let achievementsChanged = false
@@ -214,6 +265,7 @@ export function ProgressProvider({ children }) {
       return {
         streak: newStreak,
         lastActiveDate: todayStr,
+        streakFreezes: remainingFreezes,
         achievements: achievementsChanged ? updatedAchievements : currentUser.achievements,
       }
     })
@@ -384,6 +436,8 @@ export function ProgressProvider({ children }) {
         setLessonProgress,
         addXP,
         updateStreak,
+        streakFreezes,
+        equipStreakFreeze,
         completeLesson,
         completeLegendaryLesson,
         unlockAchievement,

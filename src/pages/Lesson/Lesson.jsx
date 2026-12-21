@@ -71,8 +71,11 @@ export default function Lesson() {
   const [currentExplanation, setCurrentExplanation] = useState(null)
   const [lessonComplete, setLessonComplete] = useState(false)
   const [perfectLesson, setPerfectLesson] = useState(true)
-  const [streakResult, setStreakResult] = useState({ increased: false, newStreak: 1 })
+  const [streakResult, setStreakResult] = useState({ increased: false, newStreak: 1, freezeConsumed: false })
   const [totalXPEarned, setTotalXPEarned] = useState(0)
+  const [comboStreak, setComboStreak] = useState(0)
+  const [bestCombo, setBestCombo] = useState(0)
+  const [lastComboBonus, setLastComboBonus] = useState(0)
   const [showPronunciation, setShowPronunciation] = useState(true)
   const [showWordIntro, setShowWordIntro] = useState(false)
 
@@ -160,6 +163,9 @@ if (cancelled) return
       setLessonComplete(false)
       setPerfectLesson(true)
       setTotalXPEarned(0)
+      setComboStreak(0)
+      setBestCombo(0)
+      setLastComboBonus(0)
       exerciseStartTimeRef.current = Date.now()
       lessonStartTimeRef.current = Date.now()
       ttsService.stop()
@@ -232,14 +238,25 @@ if (cancelled) return
 
     setCurrentExplanation(explanation)
 
+    let comboBonusXP = 0
     if (!isCorrect) {
       if (!skipped) audioFX.playWrong()
       setPerfectLesson(false)
+      setComboStreak(0)
+      setLastComboBonus(0)
     } else {
       audioFX.playCorrect()
+      const nextCombo = comboStreak + 1
+      setComboStreak(nextCombo)
+      setBestCombo((prev) => Math.max(prev, nextCombo))
+      // Duolingo flow-state micro-rewards at 3, 5, 8, 10+ consecutive correct answers
+      if (nextCombo === 3 || nextCombo === 5 || nextCombo === 8 || nextCombo === 10 || nextCombo === 15) {
+        comboBonusXP = nextCombo >= 8 ? 10 : 5
+      }
+      setLastComboBonus(comboBonusXP)
     }
 
-    const baseXp = isCorrect ? (isMistakeReviewMode ? 5 : (reward?.xp ?? (currentExerciseData.xp || 10))) : 0
+    const baseXp = isCorrect ? (isMistakeReviewMode ? 5 : (reward?.xp ?? (currentExerciseData.xp || 10))) + comboBonusXP : 0
     const {
       nextState,
       queuedForMistakeReview,
@@ -1178,9 +1195,14 @@ if (cancelled) return
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            className="text-[#F39A45] font-bold text-sm mt-1"
+            className="text-[#F39A45] font-bold text-sm mt-1 flex items-center justify-center gap-2 flex-wrap"
           >
-            +{lastAnswer?.xp || exercise?.xp || 10} XP
+            <span>+{lastAnswer?.xp || exercise?.xp || 10} XP</span>
+            {comboStreak >= 3 && (
+              <span className="px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 text-xs font-black">
+                🔥 {comboStreak} {t('combo_in_a_row') || 'in a row!'}{lastComboBonus > 0 ? ` (+${lastComboBonus} XP)` : ''}
+              </span>
+            )}
           </motion.div>
         )}
 
@@ -1328,6 +1350,9 @@ if (cancelled) return
               totalXP={totalXPEarned}
               streak={streakResult?.newStreak || 1}
               streakIncreased={streakResult?.increased ?? false}
+              freezeConsumed={Boolean(streakResult?.freezeConsumed)}
+              bestCombo={bestCombo}
+              languageName={getLanguageById(user?.learningLanguage)?.name || 'Indian Languages'}
               isPerfect={perfectLesson}
               accuracy={accuracy}
               nextLesson={nextLesson}
@@ -1380,6 +1405,11 @@ if (cancelled) return
             <span className="text-xs font-bold text-gray-600 dark:text-gray-300">
               {getExerciseHeader()}
             </span>
+            {comboStreak >= 3 && (
+              <span className="px-2 py-0.5 rounded-full bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 text-[11px] font-black">
+                🔥 {comboStreak}×
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

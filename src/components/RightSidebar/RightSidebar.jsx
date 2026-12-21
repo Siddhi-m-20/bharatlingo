@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
-import { Trophy, Zap, Search, Volume2, Sparkles, CheckCircle2, ShieldCheck } from 'lucide-react'
+import { Trophy, Zap, Search, Volume2, Sparkles, CheckCircle2, ShieldCheck, Snowflake } from 'lucide-react'
+import { STREAK_FREEZE_COST_GEMS, MAX_STREAK_FREEZES } from '../../services/streakFreezeService'
 import { useAuth } from '../../services/auth'
 import { useProgress } from '../../services/progress'
 import { useTheme } from '../../services/themeContext'
@@ -16,8 +17,9 @@ import XPBadge from '../XPBadge'
 export default function RightSidebar({ onStreakClick }) {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { gems, quests, claimQuestReward } = useProgress()
+  const { gems, quests, claimQuestReward, streakFreezes = 0, equipStreakFreeze } = useProgress()
   const { t } = useTheme()
+  const [freezeMessage, setFreezeMessage] = useState('')
 
   const [queryText, setQueryText] = useState('')
   const [translatedResult, setTranslatedResult] = useState(null)
@@ -149,6 +151,70 @@ export default function RightSidebar({ onStreakClick }) {
           );
         })}
         </div>
+      </div>
+
+      {/* 2B. STREAK FREEZE SHIELD (Duolingo Science of Slack) */}
+      <div className="bg-gradient-to-br from-sky-500/10 via-white to-cyan-50/40 dark:from-sky-950/40 dark:via-slate-900 dark:to-cyan-950/30 rounded-2xl border border-sky-400/30 dark:border-sky-700/50 p-4 shadow-sm space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-sky-500 text-white flex items-center justify-center shadow-sm">
+              <Snowflake size={15} />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                {t('streak_freeze_title') || 'Streak Freeze'}
+              </p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                {streakFreezes} / {MAX_STREAK_FREEZES} {t('streak_freeze_equipped') || 'Equipped'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
+            {Array.from({ length: MAX_STREAK_FREEZES }).map((_, idx) => (
+              <span
+                key={idx}
+                className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-black border ${
+                  idx < streakFreezes
+                    ? 'bg-sky-500 border-sky-500 text-white shadow-xs'
+                    : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-300'
+                }`}
+              >
+                ❄
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+          {t('streak_freeze_desc') || 'Automatically protects your streak if you miss a day of practice.'}
+        </p>
+
+        {streakFreezes >= MAX_STREAK_FREEZES ? (
+          <div className="w-full py-1.5 rounded-lg bg-sky-500/15 text-sky-700 dark:text-sky-300 font-bold text-[11px] text-center">
+            ✓ {t('streak_freeze_full') || 'Fully Protected'}
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={(user?.gems !== undefined ? Number(user.gems) : gems) < STREAK_FREEZE_COST_GEMS}
+            onClick={() => {
+              const res = equipStreakFreeze?.()
+              if (res?.ok) {
+                setFreezeMessage(t('streak_freeze_activated') || 'Streak Freeze equipped!')
+                setTimeout(() => setFreezeMessage(''), 2500)
+              }
+            }}
+            className="w-full py-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 text-white font-bold text-xs transition-colors cursor-pointer disabled:cursor-not-allowed"
+          >
+            {t('streak_freeze_equip_btn') || 'Equip Shield'} ({STREAK_FREEZE_COST_GEMS} 💎)
+          </button>
+        )}
+
+        {freezeMessage && (
+          <p className="text-[11px] font-bold text-sky-600 dark:text-sky-400 text-center">
+            {freezeMessage}
+          </p>
+        )}
       </div>
 
       {/* 3. LEADERBOARD LEAGUE PREVIEW */}

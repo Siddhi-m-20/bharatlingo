@@ -6,6 +6,7 @@ import { ThemeProvider } from './services/themeContext'
 import ProtectedRoute from './components/ProtectedRoute'
 import ErrorBoundary from './components/ErrorBoundary/ErrorBoundary'
 import PWAInstallPrompt from './components/PWAInstallPrompt/PWAInstallPrompt'
+import OfflineBanner from './components/OfflineBanner/OfflineBanner'
 
 // Eagerly loaded entry pages
 import Welcome from './pages/Welcome'
@@ -203,6 +204,7 @@ function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
+          <OfflineBanner />
           <PWAInstallPrompt />
         </ErrorBoundary>
           </ProgressProvider>

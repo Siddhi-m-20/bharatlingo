@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { Flame, Zap, ArrowRight, Home, RotateCcw, Target, Sparkles } from 'lucide-react'
+import { Flame, Zap, ArrowRight, Home, RotateCcw, Target, Share2, Check, Snowflake } from 'lucide-react'
 import Button from '../Button'
 import BharatMascot from '../Mascot/BharatMascot'
 import { useTheme } from '../../services/themeContext'
@@ -8,6 +9,9 @@ export default function CelebrationModal({
   totalXP = 25,
   streak = 1,
   streakIncreased = true,
+  freezeConsumed = false,
+  bestCombo = 0,
+  languageName = 'Indian Languages',
   isPerfect = false,
   accuracy = 100,
   nextLesson = null,
@@ -17,6 +21,29 @@ export default function CelebrationModal({
   onGoDashboard,
 }) {
   const { t } = useTheme()
+  const [sharedStatus, setSharedStatus] = useState('')
+
+  const handleShareProgress = async () => {
+    const shareUrl = typeof window !== 'undefined' ? window.location.origin : 'https://bharatlingo.vercel.app'
+    const shareText = `🔥 ${streak}-day streak on BharatLingo! Just scored ${accuracy}% (+${totalXP} XP) learning ${languageName}. Practice Indian languages free: ${shareUrl}`
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: 'BharatLingo Progress',
+          text: shareText,
+          url: shareUrl,
+        })
+        setSharedStatus('shared')
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText)
+        setSharedStatus('copied')
+      }
+      setTimeout(() => setSharedStatus(''), 2500)
+    } catch {
+      // User cancelled native share sheet
+    }
+  }
 
   return (
     <motion.div
@@ -38,8 +65,16 @@ export default function CelebrationModal({
           {t('lesson_complete') || 'Lesson Complete!'}
         </h2>
         <p className="text-xs sm:text-sm font-semibold text-[#77736B] dark:text-slate-400 mt-0.5">
-          {accuracy}% {t('accuracy') || 'Accuracy'} {isPerfect && `• ${t('perfect_score') || 'Perfect Score! ⭐'}`}
+          {accuracy}% {t('accuracy') || 'Accuracy'}
+          {isPerfect && ` • ${t('perfect_score') || 'Perfect Score! ⭐'}`}
+          {bestCombo >= 3 && ` • 🔥 ${bestCombo}× ${t('best_combo') || 'Combo'}`}
         </p>
+        {freezeConsumed && (
+          <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 text-xs font-bold">
+            <Snowflake size={13} />
+            <span>{t('streak_freeze_saved') || 'Your Streak Freeze protected your streak!'}</span>
+          </div>
+        )}
       </div>
 
       {/* Rewards Grid */}
@@ -137,6 +172,22 @@ export default function CelebrationModal({
           <Home size={18} />
           <span>{t('return_to_dashboard') || 'Return to Dashboard'}</span>
         </Button>
+
+        {/* Share Progress (Viral Growth Loop) */}
+        <button
+          type="button"
+          onClick={handleShareProgress}
+          className="w-full py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-slate-800 dark:to-slate-800 hover:border-[#0B8F62] text-[#0B8F62] dark:text-emerald-300 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
+        >
+          {sharedStatus ? <Check size={16} /> : <Share2 size={16} />}
+          <span>
+            {sharedStatus === 'copied'
+              ? (t('share_copied') || 'Achievement copied! Paste anywhere to share')
+              : sharedStatus === 'shared'
+                ? (t('share_success') || 'Shared!')
+                : (t('share_achievement') || 'Share Your Achievement')}
+          </span>
+        </button>
 
         {/* Quick Practice Alternatives */}
         {(onReplayTopic || onPracticeWeak) && (
