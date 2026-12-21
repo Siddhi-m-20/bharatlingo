@@ -901,15 +901,9 @@ if (cancelled) return
           </motion.div>
         )}
 
-        {currentExplanation?.text && (
+        {currentExplanation?.text && !/^(correct|incorrect)\.?$/i.test(String(currentExplanation.text).trim()) && (
           <p className="text-sm text-gray-700 dark:text-gray-300 mt-2">
-            <strong>{t('explanation') || 'Explanation:'} </strong>{currentExplanation.text}
-          </p>
-        )}
-
-        {currentExplanation?.fallback && (
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-            {t('interface_fallback') || '(shown in interface language)'}
+            <strong>{t('explanation') || 'Note:'} </strong>{currentExplanation.text}
           </p>
         )}
       </div>

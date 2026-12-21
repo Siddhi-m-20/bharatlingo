@@ -42,6 +42,17 @@ async function syncUserSpacedRepetition(userId) {
   }
 }
 
+// Remember once Supabase's DB trigger blocks direct xp/gems/streak PATCHes so we don't emit repeated 400s
+let rewardFieldProtectionDetected = false
+
+function stripProtectedRewardFields(updates) {
+  const clean = { ...updates }
+  delete clean.xp
+  delete clean.gems
+  delete clean.streak
+  return clean
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
@@ -62,7 +73,8 @@ export function AuthProvider({ children }) {
   const syncProfileToSupabase = async (profile) => {
     if (!isSupabaseConfigured() || !supabase || !isValidUuid(profile?.id)) return
     try {
-      const dbUpdates = mapUserUpdatesToProfile(profile)
+      const rawUpdates = mapUserUpdatesToProfile(profile)
+      const dbUpdates = rewardFieldProtectionDetected ? stripProtectedRewardFields(rawUpdates) : rawUpdates
       if (Object.keys(dbUpdates).length > 0) {
         let { error } = await supabase
           .from('profiles')
@@ -70,11 +82,10 @@ export function AuthProvider({ children }) {
           .eq('id', profile.id)
 
         if (error) {
-          console.warn('syncProfileToSupabase fallback:', error.message)
-          const nonRewardUpdates = { ...dbUpdates }
-          delete nonRewardUpdates.xp
-          delete nonRewardUpdates.gems
-          delete nonRewardUpdates.streak
+          if (error.message?.toLowerCase().includes('cannot update xp, gems, or streak directly')) {
+            rewardFieldProtectionDetected = true
+          }
+          const nonRewardUpdates = stripProtectedRewardFields(dbUpdates)
           if (Object.keys(nonRewardUpdates).length > 0) {
             await supabase.from('profiles').update(nonRewardUpdates).eq('id', profile.id)
           }
@@ -551,19 +562,17 @@ export function AuthProvider({ children }) {
     // Update in Supabase if active and backed by a real Supabase UUID user
     if (isSupabaseConfigured() && supabase && isValidUuid(currentUser.id)) {
       const dbUpdates = mapUserUpdatesToProfile(resolvedUpdates)
-      if (Object.keys(dbUpdates).length > 0) {
+      const payloadUpdates = rewardFieldProtectionDetected ? stripProtectedRewardFields(dbUpdates) : dbUpdates
+      if (Object.keys(payloadUpdates).length > 0) {
         let { error } = await supabase
           .from('profiles')
-          .update(dbUpdates)
+          .update(payloadUpdates)
           .eq('id', currentUser.id)
 
-        // If error was caused by reward field protection trigger, strip reward fields and retry core profile fields
+        // If error was caused by reward field protection trigger, remember and retry core profile fields
         if (error && error.message?.toLowerCase().includes('cannot update xp, gems, or streak directly')) {
-          console.warn('Supabase reward field protection active; updating non-reward profile fields...')
-          const nonRewardUpdates = { ...dbUpdates }
-          delete nonRewardUpdates.xp
-          delete nonRewardUpdates.gems
-          delete nonRewardUpdates.streak
+          rewardFieldProtectionDetected = true
+          const nonRewardUpdates = stripProtectedRewardFields(payloadUpdates)
           if (Object.keys(nonRewardUpdates).length > 0) {
             const retryRes = await supabase
               .from('profiles')

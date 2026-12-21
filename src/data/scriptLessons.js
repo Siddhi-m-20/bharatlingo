@@ -832,8 +832,10 @@ function buildLetterOrMatraLesson({
   const randomizedExtras = cryptoShuffle(fallbackExtras)
   const combinedPool = [...randomizedPrimary, ...randomizedExtras]
 
-  const allChars = Array.from(new Set(combinedPool.map((i) => i.char)))
-  const allRomans = Array.from(new Set(combinedPool.map((i) => i.roman)))
+  const allChars = Array.from(new Set(items.map((i) => i.char)))
+  const allRomans = Array.from(new Set(items.map((i) => i.roman)))
+  const extraChars = Array.from(new Set(combinedPool.map((i) => i.char)))
+  const extraRomans = Array.from(new Set(combinedPool.map((i) => i.roman)))
   const usedKeys = new Set()
 
   const takeUnique = (n = 1) => {
@@ -849,7 +851,8 @@ function buildLetterOrMatraLesson({
   }
 
   const makeCharToSound = (item, idx, tier, difficulty) => {
-    const distractors = uniquePickDistractors(item.roman, allRomans.filter((r) => r !== item.roman), 3)
+    const romanPool = allRomans.includes(item.roman) ? allRomans : extraRomans
+    const distractors = uniquePickDistractors(item.roman, romanPool.filter((r) => r !== item.roman), 3)
     const card = isMatra && item.parts
       ? {
           mode: 'word-breakdown',
@@ -889,7 +892,8 @@ function buildLetterOrMatraLesson({
   }
 
   const makeSoundToChar = (item, idx, tier, difficulty) => {
-    const distractors = uniquePickDistractors(item.char, allChars.filter((c) => c !== item.char), 3)
+    const charPool = allChars.includes(item.char) ? allChars : extraChars
+    const distractors = uniquePickDistractors(item.char, charPool.filter((c) => c !== item.char), 3)
     return {
       id: `${topicId}-s2c-${idx}-${Date.now().toString(36)}`,
       targetItemKey: `${topicId}:${item.char}`,
@@ -916,7 +920,8 @@ function buildLetterOrMatraLesson({
   }
 
   const makeListenLetter = (item, idx, tier, difficulty) => {
-    const distractors = uniquePickDistractors(item.char, allChars.filter((c) => c !== item.char), 3)
+    const charPool = allChars.includes(item.char) ? allChars : extraChars
+    const distractors = uniquePickDistractors(item.char, charPool.filter((c) => c !== item.char), 3)
     return {
       id: `${topicId}-listen-${idx}-${Date.now().toString(36)}`,
       targetItemKey: `${topicId}:${item.char}`,
@@ -967,7 +972,12 @@ function buildLetterOrMatraLesson({
   })
 
   const makeAnchorWordQuestion = (item, idx, tier, difficulty) => {
-    const distractors = uniquePickDistractors(item.char, allChars.filter((c) => c !== item.char), 3)
+    // Only ask "Which letter starts the word X?" when exampleWord is a genuine multi-char word distinct from char
+    if (!item.exampleWord || item.exampleWord === item.char) {
+      return makeSoundToChar(item, idx, tier, difficulty)
+    }
+    const charPool = allChars.includes(item.char) ? allChars : extraChars
+    const distractors = uniquePickDistractors(item.char, charPool.filter((c) => c !== item.char), 3)
     const localizedMeaning = preferredLang !== 'en' ? translateMeaning(item.exampleMeaning, preferredLang) : item.exampleMeaning
     return {
       id: `${topicId}-anchor-${idx}-${Date.now().toString(36)}`,

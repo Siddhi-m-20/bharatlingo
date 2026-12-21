@@ -1,6 +1,14 @@
 // Stroke database & parametric path definitions for authentic character tracing
 // Standard ViewBox: 0 0 300 300, Center: (150, 150)
 
+import {
+  GUJARATI_STROKE_DATA,
+  BENGALI_STROKE_DATA,
+  PUNJABI_STROKE_DATA,
+  TAMIL_STROKE_DATA,
+  TELUGU_STROKE_DATA,
+} from './indicStrokePacks.js'
+
 const DEVANAGARI_STROKE_DATA = {
   // ── ARABIC / URDU (Matches user reference image) ──────────────────────────
   'ت': [
@@ -2120,11 +2128,11 @@ export const STROKE_DATA_BY_LANGUAGE = {
   hi: DEVANAGARI_STROKE_DATA,
   mr: DEVANAGARI_STROKE_DATA,
   en: ENGLISH_STROKE_DATA,
-  gu: {},
-  bn: {},
-  pa: {},
-  ta: {},
-  te: {},
+  gu: GUJARATI_STROKE_DATA,
+  bn: BENGALI_STROKE_DATA,
+  pa: PUNJABI_STROKE_DATA,
+  ta: TAMIL_STROKE_DATA,
+  te: TELUGU_STROKE_DATA,
 }
 
 export function getStrokesForCharacter(char, languageId = 'hi') {
