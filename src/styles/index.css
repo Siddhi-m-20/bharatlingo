@@ -131,7 +131,8 @@ body {
   button {
     font-family: inherit;
     cursor: pointer;
-    border: none;
+    border-width: 0;
+    border-style: solid;
     outline: none;
   }
 

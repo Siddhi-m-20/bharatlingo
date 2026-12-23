@@ -402,14 +402,32 @@ if (cancelled) return
 
   const handleShowHint = () => {
     if (showResult || !lesson) return
-    setHintVisible(true)
+    setHintVisible((prev) => !prev)
   }
 
   const handleSkipSpeaking = () => handleAnswer('', { skipped: true })
 
   const getCorrectAnswerLabel = (exercise) => {
     if (!exercise) return ''
-    if (exercise.type === 'matching') return t('match_words_meanings') || 'Match every word with its meaning'
+    if (exercise.type === 'matching') {
+      const pairs = Array.isArray(exercise.pairs) ? exercise.pairs : []
+      if (pairs.length > 0) {
+        const langCode = user?.learningLanguage || 'hi'
+        const prefCode = user?.preferredLanguage || 'en'
+        return pairs
+          .map((p) => {
+            const word = p.word || p.left || ''
+            const rawMeaning = p.meaning || p.right || ''
+            const meaning = !exercise.isScriptExercise && prefCode !== 'en'
+              ? translateMeaning(rawMeaning, prefCode)
+              : rawMeaning
+            const pron = hasIndicScript(word) ? getPronunciationForText(word, langCode, vocabPronMap) : ''
+            return pron ? `${word} (${pron}) = ${meaning}` : `${word} = ${meaning}`
+          })
+          .join('  •  ')
+      }
+      return t('match_words_meanings') || 'Match every word with its meaning'
+    }
     if (exercise.isScriptExercise) return exercise.correctAnswer || exercise.targetWord || ''
     const prefCode = user?.preferredLanguage || 'en'
     const isTarget = exercise.type === 'fill-blank' || (exercise.word && exercise.correctAnswer === exercise.word)
@@ -418,6 +436,21 @@ if (cancelled) return
       return translateMeaning(cleanAns, prefCode)
     }
     return exercise.correctAnswer || exercise.targetWord || ''
+  }
+
+  const getHintPronunciation = (exercise, answerLabel) => {
+    if (!exercise || exercise.type === 'matching') return ''
+    const langCode = user?.learningLanguage || 'hi'
+    const fromAnswer = getPronunciationForText(answerLabel, langCode, vocabPronMap)
+    if (fromAnswer) return fromAnswer
+    if (exercise.pronunciation && exercise.pronunciation !== answerLabel) {
+      return exercise.pronunciation
+    }
+    const targetWord = exercise.targetWord || exercise.word || ''
+    if (targetWord && hasIndicScript(targetWord)) {
+      return getPronunciationForText(targetWord, langCode, vocabPronMap)
+    }
+    return ''
   }
 
   const getExerciseHeader = () => {
@@ -507,6 +540,9 @@ if (cancelled) return
           const card = exercise.scriptCard || null
           const isLargeScriptOptions = card?.optionStyle === 'large-script'
           const scriptOptions = Array.isArray(exercise.options) ? exercise.options : []
+          const scriptHintAnswer = exercise.correctAnswer || exercise.targetWord || ''
+          const scriptHintPron = getHintPronunciation(exercise, scriptHintAnswer)
+          const scriptHintClue = exercise.hint && exercise.hint !== scriptHintAnswer ? exercise.hint : ''
 
           return (
             <div className="space-y-5">
@@ -515,11 +551,52 @@ if (cancelled) return
                   <Sparkles size={12} />
                   <span>{t('script_foundation_tag') || 'Script Foundation'}</span>
                 </span>
+                {!showResult && (
+                  <button
+                    type="button"
+                    onClick={() => setHintVisible((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    <Lightbulb size={13} />
+                    <span>{hintVisible ? (t('duolingo_hide_hint') || 'Hide Hint') : (t('duolingo_tap_for_hint') || 'Hint & Pronunciation')}</span>
+                  </button>
+                )}
               </div>
 
               <h3 className="text-xl md:text-2xl font-bold text-[#25231F] dark:text-white">
                 {exercise.prompt}
               </h3>
+
+              {/* Inline Duolingo Hint Popover for Script Foundation MCQs */}
+              <AnimatePresence>
+                {hintVisible && !showResult && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 dark:border-amber-700/70 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                        💡 {t('answer_label') || 'Answer:'}
+                      </span>
+                      <span className="font-extrabold text-sm text-[#25231F] dark:text-white">
+                        {scriptHintAnswer}
+                      </span>
+                      {scriptHintPron && (
+                        <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-800 font-bold text-[#0B8F62] dark:text-emerald-300">
+                          {scriptHintPron}
+                        </span>
+                      )}
+                      {scriptHintClue && (
+                        <span className="text-amber-900/85 dark:text-amber-200/90 font-semibold">
+                          • {scriptHintClue}
+                        </span>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {/* Visual Script Character / Word Breakdown Hero Card */}
               {card && (
@@ -808,6 +885,23 @@ if (cancelled) return
                     </motion.div>
                   )}
                 </AnimatePresence>
+              </div>
+            )}
+
+            {/* Fallback Inline Hint Popover if an MCQ has no heroWord */}
+            {!heroWord && hintVisible && !showResult && (
+              <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300/80 dark:border-amber-700/70 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  💡 {t('answer_label') || 'Answer:'}
+                </span>
+                <span className="font-extrabold text-sm text-[#25231F] dark:text-white">
+                  {inlineHintAnswer}
+                </span>
+                {inlineHintPron && (
+                  <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-800 font-bold text-[#0B8F62] dark:text-emerald-300">
+                    {inlineHintPron}
+                  </span>
+                )}
               </div>
             )}
 
@@ -1487,18 +1581,30 @@ if (cancelled) return
           </Button>
         )}
       </div>
-      {hintVisible && !showResult && activeExercise?.type !== 'multiple-choice' && (
-        <div className="w-full max-w-2xl mx-auto mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100 flex flex-wrap items-center gap-2">
-          <span className="font-bold">💡 {t('answer_label') || 'Answer:'} </span>
-          <span className="font-extrabold">{getCorrectAnswerLabel(activeExercise)}</span>
-          {getPronunciationForText(getCorrectAnswerLabel(activeExercise), user?.learningLanguage || 'hi', vocabPronMap) && (
-            <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-800 text-xs font-bold text-[#0B8F62] dark:text-emerald-300">
-              {getPronunciationForText(getCorrectAnswerLabel(activeExercise), user?.learningLanguage || 'hi', vocabPronMap)}
-            </span>
-          )}
-          <span className="text-xs opacity-75">{t('try_it_now') || 'Try it now to earn the exercise XP.'}</span>
-        </div>
-      )}
+      {hintVisible &&
+        !showResult &&
+        !['multiple-choice', 'picture-choice', 'picture_choice', 'visual-match', 'visual_match'].includes(activeExercise?.type) && (() => {
+          const answerLabel = getCorrectAnswerLabel(activeExercise)
+          const hintPron = getHintPronunciation(activeExercise, answerLabel)
+          const extraClue = activeExercise?.hint && activeExercise.hint !== answerLabel ? activeExercise.hint : ''
+          return (
+            <div className="w-full max-w-2xl mx-auto mt-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100 flex flex-wrap items-center gap-2">
+              <span className="font-bold">💡 {t('answer_label') || 'Answer:'} </span>
+              <span className="font-extrabold">{answerLabel}</span>
+              {hintPron && (
+                <span className="px-2 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-200 dark:border-amber-800 text-xs font-bold text-[#0B8F62] dark:text-emerald-300">
+                  {hintPron}
+                </span>
+              )}
+              {extraClue && (
+                <span className="text-xs font-semibold text-amber-900/85 dark:text-amber-200/90">
+                  • {extraClue}
+                </span>
+              )}
+              <span className="text-xs opacity-75">{t('try_it_now') || 'Try it now to earn the exercise XP.'}</span>
+            </div>
+          )
+        })()}
     </div>
   )
 }
