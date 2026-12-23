@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
-import { useAuth } from '../../services/auth'
+import { useAuth, hasUserCompletedOnboarding } from '../../services/auth'
 import { useProgress } from '../../services/progress'
 import { getVocabularyForLanguage } from '../../data/vocabulary'
 import { getLanguageById } from '../../data/languages'
@@ -19,7 +19,7 @@ import { useTheme } from '../../services/themeContext'
 
 export default function Practice() {
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
   const { addXP, addGems, trackQuestProgress, updateStreak } = useProgress()
   const { t } = useTheme()
 
@@ -43,14 +43,16 @@ export default function Practice() {
   const preferredLang = getLanguageById(user?.preferredLanguage || 'en')
 
   useEffect(() => {
-    if (!user?.learningLanguage) {
-      navigate('/onboarding')
+    if (authLoading || !user) return
+    const activeLang = user.learningLanguage || Object.keys(user.languageProgress || {})[0] || null
+    if (!activeLang) {
+      if (!hasUserCompletedOnboarding(user)) navigate('/onboarding', { replace: true })
       return
     }
 
     const preferredId = user.preferredLanguage || 'en'
-    const vocabList = getVocabularyForLanguage(user.learningLanguage, preferredId)
-    const masteryMap = getMasteryMap(user.learningLanguage)
+    const vocabList = getVocabularyForLanguage(activeLang, preferredId)
+    const masteryMap = getMasteryMap(activeLang)
 
     const mapped = vocabList.map((item) => ({
       ...item,
@@ -58,9 +60,9 @@ export default function Practice() {
     }))
 
     setVocabulary(mapped)
-    setMistakes(getMistakes(user.learningLanguage))
-    setSm2Stats(getSM2Stats(user.learningLanguage, user?.id))
-  }, [user, navigate])
+    setMistakes(getMistakes(activeLang))
+    setSm2Stats(getSM2Stats(activeLang, user?.id))
+  }, [authLoading, user, navigate])
 
   // Speed Challenge Timer
   useEffect(() => {

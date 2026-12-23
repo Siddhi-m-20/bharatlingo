@@ -25,7 +25,7 @@ import {
   Sparkles,
   HelpCircle,
 } from 'lucide-react'
-import { useAuth } from '../../services/auth'
+import { useAuth, hasUserCompletedOnboarding } from '../../services/auth'
 import { useProgress } from '../../services/progress'
 import { useTheme } from '../../services/themeContext'
 import { getLanguageById } from '../../data/languages'
@@ -41,7 +41,7 @@ import ProgressBar from '../../components/ProgressBar/ProgressBar'
 export default function GameArena() {
   const { gameId } = useParams()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
   const { addXP, addGems, updateStreak } = useProgress()
   const { t } = useTheme()
 
@@ -73,18 +73,20 @@ export default function GameArena() {
 
   // 1. Initialize Game Session
   useEffect(() => {
-    if (!user?.learningLanguage) {
-      navigate('/onboarding')
+    if (authLoading || !user) return
+    const activeLang = user.learningLanguage || Object.keys(user.languageProgress || {})[0] || null
+    if (!activeLang) {
+      if (!hasUserCompletedOnboarding(user)) navigate('/onboarding', { replace: true })
       return
     }
-    const sess = generateGameSession(gameId, user.learningLanguage, user?.preferredLanguage || 'en')
+    const sess = generateGameSession(gameId, activeLang, user?.preferredLanguage || 'en')
     setSession(sess)
     setCurrentRoundIdx(0)
     setScore(0)
     setIsCompleted(false)
     setFeedback(null)
     resetRoundStates()
-  }, [gameId, user?.learningLanguage, user?.preferredLanguage, navigate])
+  }, [gameId, authLoading, user?.learningLanguage, user?.preferredLanguage, navigate])
 
   const resetRoundStates = () => {
     setMatchedPairs(new Set())

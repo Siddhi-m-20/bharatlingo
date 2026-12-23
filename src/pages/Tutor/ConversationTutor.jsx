@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
-import { useAuth } from '../../services/auth'
+import { useAuth, hasUserCompletedOnboarding } from '../../services/auth'
 import { useProgress } from '../../services/progress'
 import { getLanguageById } from '../../data/languages'
 import { speakText } from '../../services/aiService'
@@ -40,7 +40,7 @@ function timestamp() {
 
 export default function ConversationTutor() {
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
   const { addXP } = useProgress()
   const { t } = useTheme()
 
@@ -55,12 +55,12 @@ export default function ConversationTutor() {
   const learningLang = getLanguageById(user?.learningLanguage) || { name: 'Hindi', id: 'hi' }
 
   useEffect(() => {
-    if (!user?.learningLanguage) {
-      navigate('/onboarding')
+    if (authLoading || !user) return
+    const languageId = user.learningLanguage || Object.keys(user.languageProgress || {})[0] || null
+    if (!languageId) {
+      if (!hasUserCompletedOnboarding(user)) navigate('/onboarding', { replace: true })
       return
     }
-
-    const languageId = user.learningLanguage
     const opening = OPENING_MESSAGES[languageId] || OPENING_MESSAGES.hi
     setFeedbackData(null)
     setInputVal('')
@@ -71,7 +71,7 @@ export default function ConversationTutor() {
       timestamp: timestamp(),
     }])
     speakText(opening, languageId)
-  }, [user?.learningLanguage, navigate])
+  }, [authLoading, user?.learningLanguage, navigate])
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })

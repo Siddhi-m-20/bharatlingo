@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useNavigate } from 'react-router-dom'
-import { useAuth, hasUserCompletedAssessment } from '../../services/auth'
+import { useNavigate, Navigate } from 'react-router-dom'
+import { useAuth, hasUserCompletedOnboarding, hasUserCompletedAssessment } from '../../services/auth'
 import { languages } from '../../data/languages'
 import LanguageCard from '../../components/LanguageCard'
 import Button from '../../components/Button'
@@ -36,14 +36,8 @@ const TOTAL_STEPS = Object.keys(STEPS).length
 
 export default function Onboarding() {
   const navigate = useNavigate()
-  const { user, updateUser } = useAuth()
+  const { user, loading: authLoading, updateUser } = useAuth()
   const { tEn: t } = useTheme()
-
-  useEffect(() => {
-    if (user && hasUserCompletedAssessment(user)) {
-      navigate('/dashboard', { replace: true })
-    }
-  }, [user, navigate])
 
   const [currentStep, setCurrentStep] = useState(() => {
     try {
@@ -62,6 +56,19 @@ export default function Onboarding() {
   const [selectedGoal, setSelectedGoal]             = useState(user?.goal || '')
   const [submitting, setSubmitting]                 = useState(false)
   const [saveError, setSaveError]                   = useState('')
+
+  // Synchronous render guard (placed after all hooks) so already-onboarded learners NEVER see /onboarding
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#F7F5EF] dark:bg-slate-950 flex items-center justify-center">
+        <div className="animate-spin rounded-full h-10 w-10 border-4 border-[#0B8F62] border-t-transparent" />
+      </div>
+    )
+  }
+
+  if (user && hasUserCompletedOnboarding(user)) {
+    return <Navigate to={hasUserCompletedAssessment(user) ? '/dashboard' : '/assessment'} replace />
+  }
 
   const handleNext = () => {
     if (currentStep < STEPS.GOAL) {

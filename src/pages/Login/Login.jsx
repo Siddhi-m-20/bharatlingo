@@ -52,8 +52,11 @@ export default function Login() {
         sessionStorage.setItem('bharatlingo_requested_route', location.state.from.pathname)
       }
       const loggedUser = await loginWithGoogle()
-      const destination = getNextAuthRedirect(loggedUser, location.state?.from?.pathname)
-      navigate(destination)
+      // Only navigate when local fallback returned a real user object (Supabase OAuth redirects browser itself via loggedUser.url)
+      if (loggedUser && loggedUser.id && !loggedUser.url) {
+        const destination = getNextAuthRedirect(loggedUser, location.state?.from?.pathname)
+        navigate(destination, { replace: true })
+      }
     } catch (error) {
       setErrors({ general: error.message || t('google_signin_failed') })
     } finally {

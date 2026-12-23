@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useAuth } from '../../services/auth'
+import { useAuth, hasUserCompletedOnboarding } from '../../services/auth'
 import { useProgress } from '../../services/progress'
 import { fetchLessonById, fetchNextAdaptiveLesson } from '../../services/dynamicLessonService'
 import { getLanguageById } from '../../data/languages'
@@ -46,7 +46,7 @@ import {
 export default function Lesson() {
   const { lessonId } = useParams()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, loading: authLoading } = useAuth()
   const { t } = useTheme()
   const {
     gems,
@@ -115,8 +115,12 @@ export default function Lesson() {
   }, [])
 
   useEffect(() => {
-    if (!user?.learningLanguage) {
-      navigate('/onboarding')
+    if (authLoading || !user) return
+    const activeLearningLang = user.learningLanguage || Object.keys(user.languageProgress || {})[0] || null
+    if (!activeLearningLang) {
+      if (!hasUserCompletedOnboarding(user)) {
+        navigate('/onboarding', { replace: true })
+      }
       return
     }
 
@@ -126,7 +130,7 @@ export default function Lesson() {
     async function loadLesson() {
       // Fetch lesson — supports adaptive session IDs, topic IDs, and static IDs
       let loadedLesson = await fetchLessonById({
-        languageId: user.learningLanguage,
+        languageId: activeLearningLang,
         lessonId,
         preferredLangId: preferredLang,
         level: user.level || 'beginner',
@@ -173,7 +177,7 @@ if (cancelled) return
       // Pre-fetch a following adaptive lesson
       try {
         const following = await fetchNextAdaptiveLesson({
-          languageId: user.learningLanguage,
+          languageId: activeLearningLang,
           preferredLang,
           level: user.level || 'beginner',
           goal: user.goal || 'conversation',
@@ -184,7 +188,7 @@ if (cancelled) return
 
     loadLesson()
     return () => { cancelled = true }
-  }, [lessonId, user?.learningLanguage, user?.preferredLanguage, user?.goal, navigate])
+  }, [lessonId, authLoading, user?.learningLanguage, user?.preferredLanguage, user?.goal, navigate])
 
   const handleAnswer = (answer, { skipped = false } = {}) => {
     if (showResult || !lesson || !activeExercise) return

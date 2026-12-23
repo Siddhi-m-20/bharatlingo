@@ -110,25 +110,39 @@ export function AuthProvider({ children }) {
     localStorage.setItem('bharatlingo_users', JSON.stringify(users))
   }
 
-  // Fetch user profile from Supabase
+  // Fetch user profile from Supabase (retries once on transient error; never overwrites an existing user with an empty un-onboarded shell)
   const fetchSupabaseProfile = async (authUserData) => {
     if (!supabase || !authUserData) return null
     try {
-      const { data: profile, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', authUserData.id)
-        .maybeSingle()
+      let profile = null
+      let error = null
 
-      if (error && error.code !== 'PGRST116') {
-        console.warn('Error fetching Supabase profile:', error.message)
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const res = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', authUserData.id)
+          .maybeSingle()
+        profile = res.data
+        error = res.error
+        if (!error || error.code === 'PGRST116') break
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 350))
+        }
       }
 
       if (profile) {
         return mapProfileToUser(profile, authUserData)
       }
 
-      // If profile row doesn't exist yet, insert a default one
+      // On persistent DB/network error, do NOT fabricate an empty learningLanguage=null profile!
+      // Returning null lets initAuth preserve any valid cached local profile instead of kicking the user to /onboarding.
+      if (error && error.code !== 'PGRST116') {
+        console.warn('Transient Supabase profile fetch error; keeping cached state:', error.message)
+        return null
+      }
+
+      // Genuine brand-new user (row does not exist yet): insert default profile row
       const defaultUser = mapProfileToUser(null, authUserData)
       const { data: inserted } = await supabase
         .from('profiles')
@@ -152,12 +166,48 @@ export function AuthProvider({ children }) {
       return mapProfileToUser(inserted || defaultUser, authUserData)
     } catch (err) {
       console.warn('Failed to fetch/create profile in Supabase:', err)
-      return mapProfileToUser(null, authUserData)
+      return null
     }
   }
 
   useEffect(() => {
     let isMounted = true
+
+    let oauthCallbackPending = false
+    try {
+      if (typeof window !== 'undefined') {
+        const search = window.location.search || ''
+        const hash = window.location.hash || ''
+        oauthCallbackPending = search.includes('code=') || hash.includes('access_token=')
+      }
+    } catch {}
+    let oauthSafetyTimer = null
+
+    const hydrateSessionUser = async (sessionUser, fallbackLocal = null) => {
+      const remoteProfile = await fetchSupabaseProfile(sessionUser)
+      if (!isMounted) return
+      const currentLocal = fallbackLocal || userRef.current
+      if (!remoteProfile) {
+        // Transient fetch error: keep cached local profile if it belongs to this user
+        if (currentLocal && currentLocal.id === sessionUser.id) {
+          setUser(currentLocal)
+          userRef.current = currentLocal
+        }
+        return
+      }
+      if (remoteProfile.learnerStats && typeof remoteProfile.learnerStats === 'object') {
+        localStorage.setItem('bharatlingo_learner_stats_v2', JSON.stringify(remoteProfile.learnerStats))
+      }
+      const mergedProfile = mergeUserProfiles(remoteProfile, currentLocal)
+      setUser(mergedProfile)
+      userRef.current = mergedProfile
+      localStorage.setItem('bharatlingo_user', JSON.stringify(mergedProfile))
+      if (mergedProfile.preferredLanguage) {
+        syncSiteLanguage(mergedProfile.preferredLanguage)
+      }
+      syncProfileToSupabase(mergedProfile)
+      await syncUserSpacedRepetition(sessionUser.id)
+    }
 
     const initAuth = async () => {
       // 1. Initial hydration from localStorage
@@ -177,26 +227,13 @@ export function AuthProvider({ children }) {
       }
 
       // 2. Sync with Supabase session if configured and online
+      let sessionFound = false
       if (isSupabaseConfigured() && supabase) {
         try {
           const { data: { session }, error } = await supabase.auth.getSession()
           if (!error && session?.user && isMounted) {
-            const remoteProfile = await fetchSupabaseProfile(session.user)
-            if (isMounted && remoteProfile) {
-              if (remoteProfile.learnerStats && typeof remoteProfile.learnerStats === 'object') {
-                localStorage.setItem('bharatlingo_learner_stats_v2', JSON.stringify(remoteProfile.learnerStats))
-              }
-              const currentLocal = localUser || userRef.current
-              const mergedProfile = mergeUserProfiles(remoteProfile, currentLocal)
-              setUser(mergedProfile)
-              userRef.current = mergedProfile
-              localStorage.setItem('bharatlingo_user', JSON.stringify(mergedProfile))
-              if (mergedProfile.preferredLanguage) {
-                syncSiteLanguage(mergedProfile.preferredLanguage)
-              }
-              syncProfileToSupabase(mergedProfile)
-              await syncUserSpacedRepetition(session.user.id)
-            }
+            sessionFound = true
+            await hydrateSessionUser(session.user, localUser)
           }
         } catch (err) {
           console.warn('Supabase session load error:', err)
@@ -204,7 +241,14 @@ export function AuthProvider({ children }) {
       }
 
       if (isMounted) {
-        setLoading(false)
+        if (oauthCallbackPending && !sessionFound) {
+          // Wait for onAuthStateChange(SIGNED_IN) to finish exchanging OAuth tokens before clearing loading
+          oauthSafetyTimer = setTimeout(() => {
+            if (isMounted) setLoading(false)
+          }, 5000)
+        } else {
+          setLoading(false)
+        }
       }
     }
 
@@ -215,23 +259,13 @@ export function AuthProvider({ children }) {
     if (isSupabaseConfigured() && supabase) {
       const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
         if (!isMounted) return
-        if (event === 'SIGNED_IN' && session?.user) {
-          const remoteProfile = await fetchSupabaseProfile(session.user)
-          if (isMounted && remoteProfile) {
-            if (remoteProfile.learnerStats && typeof remoteProfile.learnerStats === 'object') {
-              localStorage.setItem('bharatlingo_learner_stats_v2', JSON.stringify(remoteProfile.learnerStats))
-            }
-            const current = userRef.current
-            const mergedProfile = mergeUserProfiles(remoteProfile, current)
-            setUser(mergedProfile)
-            userRef.current = mergedProfile
-            localStorage.setItem('bharatlingo_user', JSON.stringify(mergedProfile))
-            if (mergedProfile.preferredLanguage) {
-              syncSiteLanguage(mergedProfile.preferredLanguage)
-            }
-            syncProfileToSupabase(mergedProfile)
-            await syncUserSpacedRepetition(session.user.id)
+        if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session?.user) {
+          if (oauthSafetyTimer) {
+            clearTimeout(oauthSafetyTimer)
+            oauthSafetyTimer = null
           }
+          await hydrateSessionUser(session.user, userRef.current)
+          if (isMounted) setLoading(false)
         } else if (event === 'SIGNED_OUT') {
           if (isMounted) {
             const currentId = userRef.current?.id || (() => {
@@ -247,6 +281,7 @@ export function AuthProvider({ children }) {
             sessionStorage.removeItem('bharatlingo_just_assessed')
             clearSM2Data(currentId)
             syncSiteLanguage('en')
+            setLoading(false)
           }
         }
       })
@@ -255,6 +290,7 @@ export function AuthProvider({ children }) {
 
     return () => {
       isMounted = false
+      if (oauthSafetyTimer) clearTimeout(oauthSafetyTimer)
       if (authListener) {
         authListener.unsubscribe()
       }
@@ -406,13 +442,15 @@ export function AuthProvider({ children }) {
 
       if (data.user) {
         const remoteProfile = await fetchSupabaseProfile(data.user)
-        if (remoteProfile?.learnerStats && typeof remoteProfile.learnerStats === 'object') {
-          localStorage.setItem('bharatlingo_learner_stats_v2', JSON.stringify(remoteProfile.learnerStats))
+        const currentLocal = userRef.current
+        const fallbackLocal = currentLocal && currentLocal.id === data.user.id ? currentLocal : null
+        const effectiveRemote = remoteProfile || fallbackLocal || mapProfileToUser(null, data.user)
+        if (effectiveRemote?.learnerStats && typeof effectiveRemote.learnerStats === 'object') {
+          localStorage.setItem('bharatlingo_learner_stats_v2', JSON.stringify(effectiveRemote.learnerStats))
         } else {
           localStorage.removeItem('bharatlingo_learner_stats_v2')
         }
-        const currentLocal = userRef.current
-        const mergedProfile = mergeUserProfiles(remoteProfile, currentLocal)
+        const mergedProfile = mergeUserProfiles(effectiveRemote, fallbackLocal)
         setUser(mergedProfile)
         userRef.current = mergedProfile
         localStorage.setItem('bharatlingo_user', JSON.stringify(mergedProfile))
@@ -470,7 +508,7 @@ export function AuthProvider({ children }) {
           typeof window !== 'undefined' && window.location?.origin
             ? window.location.origin.replace(/\/$/, '')
             : 'https://bharatlingo.vercel.app'
-        const redirectToUrl = `${redirectOrigin}/onboarding`
+        const redirectToUrl = `${redirectOrigin}/dashboard`
 
         const { data, error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
