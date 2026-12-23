@@ -19,6 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../../services/auth'
 import { useProgress } from '../../services/progress'
 import { recordLearningActivity } from '../../services/dbService'
+import { formatLocalDate } from '../../services/streakFreezeService'
 import { getStoryById } from '../../data/stories'
 import { AudioService } from '../../services/audio/AudioService'
 import AudioButton from '../../components/AudioButton/AudioButton'
@@ -106,7 +107,7 @@ export default function StoryReader() {
   const { storyId } = useParams()
   const navigate = useNavigate()
   const { user, updateUser } = useAuth()
-  const { addXP, addGems } = useProgress()
+  const { addXP, addGems, updateStreak } = useProgress()
   const { t } = useTheme()
 
   const story = getStoryById(storyId)
@@ -189,6 +190,7 @@ export default function StoryReader() {
     const totalXP = baseXP + xpEarned
     addXP(baseXP)
     addGems(story.rewardGems || 15)
+    updateStreak?.()
     setXpEarned((prev) => prev + baseXP)
 
     if (user && updateUser) {
@@ -198,7 +200,7 @@ export default function StoryReader() {
       }
       await recordLearningActivity({
         userId: user.id,
-        activityDate: new Date().toISOString().split('T')[0],
+        activityDate: formatLocalDate(new Date()),
         exercisesCompleted: story.segments.filter((segment) => segment.isCheckpoint || segment.isSpeakingPractice).length,
         xpEarned: totalXP,
         sessionDurationSeconds: Math.max(1, Math.round((Date.now() - storyStartTimeRef.current) / 1000)),

@@ -55,11 +55,11 @@ export function evaluateDailyStreakWithFreeze({
 
   const gap = diffCalendarDays(lastActiveDate, todayStr)
 
-  // Same day or clock skew in the past: keep current streak (>= 1)
+  // Same day or clock skew in the past: keep current streak (>= 1); if starting from 0, count as increased!
   if (gap === null || gap <= 0) {
     return {
       newStreak: Math.max(1, safeStreak),
-      increased: false,
+      increased: safeStreak === 0,
       freezeConsumed: false,
       remainingFreezes: safeFreezes,
       streakReset: false,
@@ -98,4 +98,37 @@ export function evaluateDailyStreakWithFreeze({
     remainingFreezes: safeFreezes,
     streakReset: safeStreak > 0,
   }
+}
+
+/**
+ * Compute the live display streak & status before the user has practiced today.
+ * Prevents showing a stale expired streak after missing more days than equipped freezes.
+ */
+export function getEffectiveDisplayStreak({
+  currentStreak = 0,
+  lastActiveDate = null,
+  streakFreezes = 0,
+  todayStr = formatLocalDate(new Date()),
+}) {
+  const safeStreak = Math.max(0, Number(currentStreak) || 0)
+  const safeFreezes = Math.max(0, Math.min(MAX_STREAK_FREEZES, Number(streakFreezes) || 0))
+
+  if (safeStreak === 0 || !lastActiveDate) {
+    return { displayStreak: safeStreak, status: 'new', missedDays: 0 }
+  }
+
+  const gap = diffCalendarDays(lastActiveDate, todayStr)
+  if (gap === null || gap <= 0) {
+    return { displayStreak: safeStreak, status: 'active_today', missedDays: 0 }
+  }
+  if (gap === 1) {
+    return { displayStreak: safeStreak, status: 'at_risk', missedDays: 0 }
+  }
+
+  const missedDays = gap - 1
+  if (missedDays <= safeFreezes) {
+    return { displayStreak: safeStreak, status: 'protected', missedDays }
+  }
+
+  return { displayStreak: 0, status: 'expired', missedDays }
 }

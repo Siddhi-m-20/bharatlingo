@@ -8,6 +8,7 @@ import { getLanguageById } from '../../data/languages'
 import { fetchAssessmentQuestions, generatePersonalizedPlan } from '../../services/dynamicLessonService'
 import { recordExerciseAttempt } from '../../services/learnerModel'
 import { persistLearnerStats, recordLearningActivity } from '../../services/dbService'
+import { formatLocalDate } from '../../services/streakFreezeService'
 import QuestionCard from '../../components/QuestionCard'
 import Button from '../../components/Button'
 import ProgressBar from '../../components/ProgressBar'
@@ -315,18 +316,19 @@ export default function Assessment() {
     addXP(completionBonusXP)
     addGems(completionBonusGems)
 
-    // Save assessment score and mark assessment as completed permanently
+    // Save assessment score and mark assessment as completed permanently (using local date, not UTC!)
+    const todayLocal = formatLocalDate(new Date())
     await updateUser({
       level,
       assessmentScore: percentage,
       hasCompletedAssessment: true,
-      lastActiveDate: new Date().toISOString().split('T')[0],
-      streak: 1,
+      lastActiveDate: todayLocal,
+      streak: Math.max(1, Number(user?.streak) || 0),
     })
       try {
         await recordLearningActivity({
           userId: user.id,
-          activityDate: new Date().toISOString().split('T')[0],
+          activityDate: todayLocal,
           exercisesCompleted: total,
           xpEarned: completionBonusXP + latestAnswers.reduce((sum, answer) => sum + (answer.isCorrect ? 10 : 0), 0),
           sessionDurationSeconds: Math.max(1, Math.round((Date.now() - assessmentStartTimeRef.current) / 1000)),

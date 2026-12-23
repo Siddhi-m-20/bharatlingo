@@ -20,7 +20,7 @@ import { useTheme } from '../../services/themeContext'
 export default function Practice() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { addXP, addGems, trackQuestProgress } = useProgress()
+  const { addXP, addGems, trackQuestProgress, updateStreak } = useProgress()
   const { t } = useTheme()
 
   const [vocabulary, setVocabulary] = useState([])
@@ -75,6 +75,7 @@ export default function Practice() {
       triggerConfetti()
       addXP(speedScore * 5 + 10)
       addGems(Math.floor(speedScore / 2) + 2)
+      updateStreak?.()
     }
     return () => clearInterval(interval)
   }, [speedRunning, speedTimer, speedScore])

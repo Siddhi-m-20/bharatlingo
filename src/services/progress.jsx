@@ -7,6 +7,7 @@ import {
   MAX_STREAK_FREEZES,
   formatLocalDate,
   evaluateDailyStreakWithFreeze,
+  getEffectiveDisplayStreak,
 } from './streakFreezeService'
 
 const ProgressContext = createContext(null)
@@ -25,6 +26,22 @@ const DEFAULT_QUESTS = [
   { id: 'practice_5', title: 'Review 5 Words in Practice', target: 5, current: 0, rewardXP: 10, rewardGems: 10, completed: false, claimed: false },
 ]
 
+function buildFreshDailyQuests(todayStr = formatLocalDate(new Date())) {
+  return DEFAULT_QUESTS.map((q) => ({ ...q, date: todayStr }))
+}
+
+function resolveDailyQuests(storedQuests, todayStr = formatLocalDate(new Date())) {
+  if (!Array.isArray(storedQuests) || storedQuests.length === 0) {
+    return buildFreshDailyQuests(todayStr)
+  }
+  const storedDate = storedQuests[0]?.date
+  // Reset completed/claimed quests automatically when a new local calendar day begins
+  if (storedDate && storedDate !== todayStr) {
+    return buildFreshDailyQuests(todayStr)
+  }
+  return storedQuests.map((q) => ({ ...q, date: q.date || todayStr }))
+}
+
 export function ProgressProvider({ children }) {
   const { user, updateUser } = useAuth()
   const [gems, setGems] = useState(() => (user?.gems !== undefined ? Number(user.gems) : 0))
@@ -39,14 +56,14 @@ export function ProgressProvider({ children }) {
   })
   const [currentLesson, setCurrentLesson] = useState(null)
   const [lessonProgress, setLessonProgress] = useState(0)
-  const [quests, setQuests] = useState(() => (user?.activeQuests && Array.isArray(user.activeQuests) && user.activeQuests.length > 0 ? user.activeQuests : DEFAULT_QUESTS))
+  const [quests, setQuests] = useState(() => resolveDailyQuests(user?.activeQuests))
   const questsRef = useRef(quests)
 
   useEffect(() => {
     questsRef.current = quests
   }, [quests])
 
-  // Synchronize local state whenever the authoritative user object updates
+  // Synchronize local state whenever the authoritative user object updates (and auto-reset quests on a new day)
   useEffect(() => {
     if (user?.gems !== undefined) {
       const nextGems = Number(user.gems)
@@ -57,10 +74,20 @@ export function ProgressProvider({ children }) {
       setStreakFreezes((prev) => (prev === nextFreezes ? prev : nextFreezes))
     }
     if (user?.activeQuests && Array.isArray(user.activeQuests) && user.activeQuests.length > 0) {
-      questsRef.current = user.activeQuests
-      setQuests((prev) => (prev === user.activeQuests ? prev : user.activeQuests))
+      const todayStr = formatLocalDate(new Date())
+      const storedDate = user.activeQuests[0]?.date
+      if (storedDate && storedDate !== todayStr) {
+        const fresh = buildFreshDailyQuests(todayStr)
+        questsRef.current = fresh
+        setQuests(fresh)
+        if (updateUser) updateUser({ activeQuests: fresh })
+      } else {
+        const stamped = user.activeQuests.map((q) => ({ ...q, date: q.date || todayStr }))
+        questsRef.current = stamped
+        setQuests((prev) => (prev === user.activeQuests ? prev : stamped))
+      }
     }
-  }, [user?.gems, user?.activeQuests])
+  }, [user?.gems, user?.streakFreezes, user?.activeQuests])
 
   const addGems = (amount) => {
     if (!amount || amount <= 0 || !updateUser) return
@@ -74,19 +101,16 @@ export function ProgressProvider({ children }) {
 
   const spendGems = (amount, reason = '') => {
     if (!updateUser || amount <= 0) return false
-    let success = false
+    const currentGems = user?.gems !== undefined ? Number(user.gems) : gems
+    if (currentGems < amount) return false
+    const nextGems = currentGems - amount
+    setGems(nextGems)
     updateUser((currentUser) => {
-      const currentGems = currentUser.gems !== undefined ? Number(currentUser.gems) : 0
-      if (currentGems < amount) {
-        success = false
-        return {}
-      }
-      success = true
-      const newGems = currentGems - amount
-      setGems(newGems)
-      return { gems: newGems }
+      const latestGems = currentUser.gems !== undefined ? Number(currentUser.gems) : currentGems
+      if (latestGems < amount) return {}
+      return { gems: latestGems - amount }
     })
-    return success
+    return true
   }
 
   const addXP = (amount) => {
@@ -146,12 +170,14 @@ export function ProgressProvider({ children }) {
       if (t === 'xp') return 'xp'
       return t
     }
+    const todayStr = formatLocalDate(new Date())
+    const baseQuests = resolveDailyQuests(questsRef.current, todayStr)
     const activityType = mapType(type)
     const updated = updateQuestProgress({
-      quests: questsRef.current,
+      quests: baseQuests,
       activityType,
       amount,
-    })
+    }).map((q) => ({ ...q, date: todayStr }))
     questsRef.current = updated
     setQuests(updated)
     if (updateUser) {
@@ -218,11 +244,35 @@ export function ProgressProvider({ children }) {
   }
 
   // Dynamic consecutive day streak calculation with automatic Streak Freeze protection
+  // Evaluates synchronously from authoritative user state so callers (e.g. CelebrationModal)
+  // immediately receive the true { increased, newStreak, freezeConsumed } under React 18 batching.
   const updateStreak = () => {
     if (!updateUser) return { increased: false, newStreak: 1, freezeConsumed: false }
 
     const todayStr = formatLocalDate(new Date())
-    let finalResult = { increased: false, newStreak: 1, freezeConsumed: false }
+    const syncFreezes = user?.streakFreezes !== undefined
+      ? Math.max(0, Math.min(MAX_STREAK_FREEZES, Number(user.streakFreezes) || 0))
+      : streakFreezes
+
+    const previewEvaluated = evaluateDailyStreakWithFreeze({
+      currentStreak: user?.streak,
+      lastActiveDate: user?.lastActiveDate,
+      streakFreezes: syncFreezes,
+      todayStr,
+    })
+
+    const finalResult = {
+      increased: previewEvaluated.increased,
+      newStreak: previewEvaluated.newStreak,
+      freezeConsumed: previewEvaluated.freezeConsumed,
+    }
+
+    if (previewEvaluated.freezeConsumed) {
+      setStreakFreezes(previewEvaluated.remainingFreezes)
+      try {
+        localStorage.setItem(`bharatlingo_streak_freezes_${user?.id || 'guest'}`, String(previewEvaluated.remainingFreezes))
+      } catch {}
+    }
 
     updateUser((currentUser) => {
       const currentFreezes = currentUser.streakFreezes !== undefined
@@ -236,8 +286,7 @@ export function ProgressProvider({ children }) {
         todayStr,
       })
 
-      const { newStreak, increased, freezeConsumed, remainingFreezes } = evaluated
-      finalResult = { increased, newStreak, freezeConsumed }
+      const { newStreak, freezeConsumed, remainingFreezes } = evaluated
 
       if (freezeConsumed) {
         setStreakFreezes(remainingFreezes)
@@ -427,6 +476,12 @@ export function ProgressProvider({ children }) {
     })
   }
 
+  const effectiveStreakState = getEffectiveDisplayStreak({
+    currentStreak: user?.streak,
+    lastActiveDate: user?.lastActiveDate,
+    streakFreezes,
+  })
+
   return (
     <ProgressContext.Provider
       value={{
@@ -448,7 +503,8 @@ export function ProgressProvider({ children }) {
         completeLesson,
         completeLegendaryLesson,
         unlockAchievement,
-        streak: Number(user?.streak) || 0,
+        streak: effectiveStreakState.displayStreak,
+        streakStatus: effectiveStreakState.status,
         xp: Number(user?.xp) || 0,
         user,
       }}

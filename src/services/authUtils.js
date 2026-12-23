@@ -289,7 +289,13 @@ export function mergeUserProfiles(remoteProfile, localProfile) {
     xp: mergedXP,
     gems: mergedGems,
     streak: mergedStreak,
-    lastActiveDate: localProfile.lastActiveDate || remoteProfile.lastActiveDate || null,
+    streakFreezes: localProfile.streakFreezes ?? remoteProfile.streakFreezes ?? 0,
+    lastActiveDate:
+      localProfile.lastActiveDate && remoteProfile.lastActiveDate
+        ? (localProfile.lastActiveDate >= remoteProfile.lastActiveDate
+            ? localProfile.lastActiveDate
+            : remoteProfile.lastActiveDate)
+        : (localProfile.lastActiveDate || remoteProfile.lastActiveDate || null),
     completedLessons: mergedCompleted,
     legendaryCompleted: mergedLegendary,
     achievements: mergedAchievements,

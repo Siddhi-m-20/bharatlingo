@@ -34,6 +34,7 @@ import { speakText } from '../../services/aiService'
 import { SpeechRecognitionService } from '../../services/audio/SpeechRecognitionService'
 import { PronunciationScorer } from '../../services/audio/PronunciationScorer'
 import { recordLearningActivity, persistLearnerStats } from '../../services/dbService'
+import { formatLocalDate } from '../../services/streakFreezeService'
 import { recordExerciseAttempt } from '../../services/learnerModel'
 import ProgressBar from '../../components/ProgressBar/ProgressBar'
 
@@ -41,7 +42,7 @@ export default function GameArena() {
   const { gameId } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { addXP, addGems } = useProgress()
+  const { addXP, addGems, updateStreak } = useProgress()
   const { t } = useTheme()
 
   const [session, setSession] = useState(null)
@@ -170,16 +171,17 @@ export default function GameArena() {
       setRewards(earned)
       setIsCompleted(true)
 
-      // Award XP & Gems durably
+      // Award XP, Gems & extend daily streak durably
       addXP(earned.xpEarned)
       addGems(earned.gemsEarned)
+      updateStreak?.()
 
       // Commit activity log to Supabase/localStorage
       if (user?.id) {
         try {
           await recordLearningActivity({
             userId: user.id,
-            activityDate: new Date().toISOString().split('T')[0],
+            activityDate: formatLocalDate(new Date()),
             exercisesCompleted: totalRounds,
             xpEarned: earned.xpEarned,
             sessionDurationSeconds: Math.max(1, Math.round((Date.now() - sessionStartTime) / 1000)),

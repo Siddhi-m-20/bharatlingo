@@ -2,11 +2,11 @@ import { useMemo } from 'react'
 import { motion } from 'framer-motion'
 import { Activity, Flame, Zap, Clock } from 'lucide-react'
 import { useTheme } from '../../services/themeContext'
+import { formatLocalDate } from '../../services/streakFreezeService'
 
 function getDateKey(date) {
   const d = new Date(date)
-  d.setHours(12, 0, 0, 0)
-  return d.toISOString().slice(0, 10)
+  return formatLocalDate(d)
 }
 
 function formatDuration(seconds) {

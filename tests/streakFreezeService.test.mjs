@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   diffCalendarDays,
   evaluateDailyStreakWithFreeze,
+  getEffectiveDisplayStreak,
 } from '../src/services/streakFreezeService.js'
 
 test('diffCalendarDays computes exact whole-day calendar gaps across month boundaries', () => {
@@ -73,4 +74,34 @@ test('missing 2 days with 2 equipped freezes consumes both freezes and saves the
   assert.equal(res.newStreak, 10)
   assert.equal(res.freezeConsumed, true)
   assert.equal(res.remainingFreezes, 0)
+})
+
+test('starting from streak 0 on same calendar day properly marks streak increased to 1', () => {
+  const res = evaluateDailyStreakWithFreeze({
+    currentStreak: 0,
+    lastActiveDate: '2026-04-10',
+    streakFreezes: 0,
+    todayStr: '2026-04-10',
+  })
+  assert.equal(res.newStreak, 1)
+  assert.equal(res.increased, true)
+})
+
+test('getEffectiveDisplayStreak reflects active_today, at_risk, protected, and expired states accurately', () => {
+  assert.deepEqual(
+    getEffectiveDisplayStreak({ currentStreak: 5, lastActiveDate: '2026-04-10', streakFreezes: 0, todayStr: '2026-04-10' }),
+    { displayStreak: 5, status: 'active_today', missedDays: 0 }
+  )
+  assert.deepEqual(
+    getEffectiveDisplayStreak({ currentStreak: 5, lastActiveDate: '2026-04-10', streakFreezes: 0, todayStr: '2026-04-11' }),
+    { displayStreak: 5, status: 'at_risk', missedDays: 0 }
+  )
+  assert.deepEqual(
+    getEffectiveDisplayStreak({ currentStreak: 5, lastActiveDate: '2026-04-10', streakFreezes: 1, todayStr: '2026-04-12' }),
+    { displayStreak: 5, status: 'protected', missedDays: 1 }
+  )
+  assert.deepEqual(
+    getEffectiveDisplayStreak({ currentStreak: 5, lastActiveDate: '2026-04-10', streakFreezes: 0, todayStr: '2026-04-12' }),
+    { displayStreak: 0, status: 'expired', missedDays: 1 }
+  )
 })

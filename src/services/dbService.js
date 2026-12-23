@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabase.js'
+import { formatLocalDate } from './streakFreezeService.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const isValidUuid = (id) => typeof id === 'string' && UUID_RE.test(id)
@@ -72,7 +73,7 @@ export async function recordLessonCompletion({
 
       await recordLearningActivity({
         userId,
-        activityDate: new Date().toISOString().slice(0, 10),
+        activityDate: formatLocalDate(new Date()),
         exercisesCompleted,
         xpEarned,
         sessionDurationSeconds: durationSeconds,
@@ -186,7 +187,7 @@ export async function fetchLearningAnalytics(userId, languageId) {
   try {
     const since = new Date()
     since.setDate(since.getDate() - 41)
-    const sinceDate = since.toISOString().slice(0, 10)
+    const sinceDate = formatLocalDate(since)
 
     const [{ data: activity, error: activityError }, { data: lessonAttempts, error: attemptsError }, { data: streak, error: streakError }] = await Promise.all([
       supabase

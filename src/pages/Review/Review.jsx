@@ -35,7 +35,7 @@ import {
 export default function Review() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { addXP, addGems } = useProgress()
+  const { addXP, addGems, updateStreak } = useProgress()
   const { t, siteLanguage } = useTheme()
 
   const learningLang = getLanguageById(user?.learningLanguage) || { name: 'Gujarati', id: 'gu' }
@@ -162,6 +162,7 @@ export default function Review() {
       triggerConfetti()
       addXP(drillScore * 5 + 10)
       addGems(2)
+      updateStreak?.()
       setSm2Stats(getSM2Stats(learningLang.id, user?.id))
     }
   }
